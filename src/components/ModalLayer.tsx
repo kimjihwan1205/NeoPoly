@@ -38,6 +38,14 @@ export default function ModalLayer({ onClose, children, ...props }:
       const first = items[0];
       const last = items.at(-1);
       if (!first) { event.preventDefault(); ref.current?.focus(); return; }
+      // Focus can rest on a non-tabbable element inside the dialog (its title, or the
+      // dialog itself). Tabbing from there must still wrap inside the dialog.
+      const active = document.activeElement as HTMLElement | null;
+      if (active && ref.current?.contains(active) && !items.includes(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+        return;
+      }
       if (event.shiftKey && (document.activeElement === first || !ref.current?.contains(document.activeElement))) {
         event.preventDefault(); last?.focus();
       } else if (!event.shiftKey && (document.activeElement === last || !ref.current?.contains(document.activeElement))) {

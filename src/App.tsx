@@ -11,7 +11,7 @@ import {
   Sparkles, Video, BrainCircuit, GripVertical, FileText, Skull,
   PanelRightClose, PanelRightOpen, X, ChevronDown, Check, Instagram, Youtube, ShoppingBag,
   Upload, Trash2, Clock, LogOut, Settings, Star, ImageIcon, ArrowUp, CircleHelp, Share2,
-  Moon, Sun
+  Moon, Sun, CirclePlay
 } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import ContentManagementPage from './components/ContentManagementPage';
@@ -50,6 +50,8 @@ import { readJSON, writeJSON, useStoredIdSet, useStoredState, useUndoStoredState
 import { mergeBoardPlans } from './boardState';
 import { saveNote, noteDate } from './noteState';
 import ModalLayer from './components/ModalLayer';
+import OnboardingGuide from './components/OnboardingGuide';
+import { markOnboardingDismissed, shouldShowOnboarding } from './onboarding';
 
 // --- Constants & Updated Asset Data ---
 
@@ -923,6 +925,7 @@ function Header({
   onThemeChange,
   profile,
   onOpenProduct,
+  onOpenGuide,
 }: {
   onNavigate?: (page: any) => void;
   currentPage?: string;
@@ -932,6 +935,7 @@ function Header({
   onOpenProduct: (assetId: number) => void;
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  onOpenGuide: (source: 'header' | 'menu') => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -1195,6 +1199,14 @@ function Header({
       icon: CircleHelp,
       isActive: activeNav === 'support' || currentPage === 'support',
       action: () => { if(setActiveNav) setActiveNav('support'); if(onNavigate) onNavigate('support'); },
+    },
+    {
+      label: '시작 가이드',
+      icon: CirclePlay,
+      isActive: false,
+      action: () => onOpenGuide('menu'),
+      // The header shows its own guide button from 640px up.
+      compactOnly: true,
     },
   ];
   const handleMobileNav = (action: () => void) => {
@@ -1521,6 +1533,26 @@ function Header({
         </div>
         
         <div className="flex shrink-0 items-center gap-0 md:gap-2 lg:gap-4">
+          {/* First-visit guide: reopens the onboarding after it was closed. */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsCartOpen(false);
+              setIsNotifOpen(false);
+              setIsProfileMenuOpen(false);
+              setIsFocused(false);
+              onOpenGuide('header');
+            }}
+            aria-label="시작 가이드 열기"
+            title="시작 가이드"
+            className="group hidden h-11 w-11 cursor-pointer items-center justify-center rounded-full text-text-tertiary transition-colors hover:bg-surface-primary/30 hover:text-text-primary sm:flex xl:w-auto xl:hover:bg-transparent"
+          >
+            {/* 44px hit area; on xl the visible pill inside stays 36px tall to sit with the search field. */}
+            <span className="flex items-center gap-1.5 rounded-full xl:h-9 xl:border xl:border-border-primary/70 xl:px-3.5 xl:transition-colors xl:group-hover:border-border-primary xl:group-hover:bg-surface-primary/30">
+              <CirclePlay className="h-[19px] w-[19px] md:h-[21px] md:w-[21px] xl:h-4 xl:w-4" aria-hidden="true" />
+              <span className="hidden text-[14px] font-medium xl:inline">가이드</span>
+            </span>
+          </button>
           {/* Cart Icon + Dropdown */}
           <div className="relative" ref={cartRef}>
             <button 
@@ -1859,12 +1891,12 @@ function Header({
                 </div>}
               </div>
               <div className="mx-auto flex max-w-[720px] flex-col gap-1 md:flex-row md:items-center md:justify-center md:gap-9">
-                {mobileNavItems.map(({ label, isActive, action }) => (
+                {mobileNavItems.map(({ label, isActive, action, compactOnly }) => (
                   <button
                     key={label}
                     type="button"
                     onClick={() => handleMobileNav(action)}
-                    className={`group flex h-12 w-full items-center justify-start rounded-md bg-transparent px-3 text-left text-[17px] transition-colors md:h-11 md:w-auto md:px-0 md:hover:bg-transparent ${
+                    className={`${compactOnly ? 'sm:hidden ' : ''}group flex h-12 w-full items-center justify-start rounded-md bg-transparent px-3 text-left text-[17px] transition-colors md:h-11 md:w-auto md:px-0 md:hover:bg-transparent ${
                       isActive
                         ? "font-semibold text-brand-primary"
                         : "font-medium text-text-secondary hover:bg-white/[0.04] hover:text-text-primary"
@@ -5456,6 +5488,31 @@ export default function App() {
   }));
 
   const [storageError, setStorageError] = useState(false);
+  // First visit: show the guide until it is closed once; the header button reopens it.
+  const [isGuideOpen, setIsGuideOpen] = useState(() => shouldShowOnboarding());
+  const guideOpenedFromMenuRef = useRef(false);
+  const closeGuide = () => {
+    // Passing the storage keeps a blocked-storage failure silent: the guide is optional.
+    try { markOnboardingDismissed(window.localStorage); } catch { /* storage unavailable */ }
+    setIsGuideOpen(false);
+    // Opened from the mobile menu, the trigger item is removed with the menu (possibly
+    // still mid-exit), so always return to the persistent menu button. Otherwise only
+    // step in when focus fell to <body> (e.g. the first-visit guide had no trigger).
+    const fromMenu = guideOpenedFromMenuRef.current;
+    guideOpenedFromMenuRef.current = false;
+    requestAnimationFrame(() => {
+      if (fromMenu) {
+        document.querySelector<HTMLElement>('[aria-label="모바일 메뉴 열기"]')?.focus({ preventScroll: true });
+        return;
+      }
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      const fallback = ['[aria-label="시작 가이드 열기"]', '[aria-label="모바일 메뉴 열기"]']
+        .map((selector) => document.querySelector<HTMLElement>(selector))
+        .find((element) => element && element.getClientRects().length > 0);
+      fallback?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
     const onError = () => setStorageError(true);
     window.addEventListener(STORAGE_ERROR_EVENT, onError);
@@ -5604,7 +5661,9 @@ export default function App() {
         setActiveNav={setActiveNav}
         theme={theme}
         onThemeChange={handleThemeChange}
+        onOpenGuide={(source) => { guideOpenedFromMenuRef.current = source === 'menu'; setIsGuideOpen(true); }}
       />
+      {isGuideOpen && <OnboardingGuide onClose={closeGuide} />}
       
       {currentPage === 'uploads' ? (
         <ContentManagementPage onNavigate={(page) => setCurrentPage(page as PageType)} />

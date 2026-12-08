@@ -1806,3 +1806,106 @@ html aside button:is([aria-current="page"], [aria-pressed="true"]) {
     scale: 1 !important;
   }
 }
+
+/* First-visit onboarding guide.
+   Stays dark in both themes because it frames clips of the dark NeoPoly UI.
+   Colors come from scoped variables so the light-theme utility overrides above
+   never reach it. */
+.np-onboarding {
+  --ob-bg: #050505;
+  --ob-surface: #141518;
+  --ob-surface-2: #181A1F;
+  --ob-border: #2A2E36;
+  --ob-border-soft: #1F2329;
+  --ob-text: #FAFAFA;
+  --ob-text-2: #B0B4BB;
+  --ob-text-3: #9DA3AC;
+  --ob-gold: #E0A12E;
+  --ob-gold-soft: rgb(224 161 46 / 12%);
+  --np-focus-color: #E0A12E;
+  color: var(--ob-text);
+  font-family: var(--font-sans);
+}
+.np-onboarding-panel {
+  background: var(--ob-surface);
+  border-color: var(--ob-border);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 70%);
+}
+.np-onboarding-panel :is(h2, h3) { color: var(--ob-text); }
+.np-onboarding-header { border-color: var(--ob-border-soft); }
+.np-onboarding-accent { color: var(--ob-gold); }
+.np-onboarding-secondary { color: var(--ob-text-2); }
+.np-onboarding-muted { color: var(--ob-text-3); }
+.np-onboarding-divider { background: var(--ob-border); }
+.np-onboarding-icon-button,
+.np-onboarding-text-button {
+  color: var(--ob-text-2);
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.np-onboarding-icon-button:hover,
+.np-onboarding-text-button:hover {
+  color: var(--ob-text);
+  background: rgb(255 255 255 / 6%);
+}
+.np-onboarding-text-button:hover { color: var(--ob-gold); background: transparent; }
+
+.np-onboarding-step { color: var(--ob-text-3); transition: color 160ms ease; }
+.np-onboarding-step:hover { color: var(--ob-text); }
+.np-onboarding-step-current { color: var(--ob-gold); font-weight: 600; }
+.np-onboarding-step-current:hover { color: var(--ob-gold); }
+.np-onboarding-step-done { color: var(--ob-text-2); }
+.np-onboarding-track { background: var(--ob-border); }
+.np-onboarding-fill { background: var(--ob-gold); }
+.np-onboarding-step-done .np-onboarding-fill { background: rgb(224 161 46 / 55%); }
+
+.np-onboarding-actions {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ob-border) transparent;
+  /* Soft edges so rows scrolled past read as "more above/below", not as clipped text. */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  padding-block: 6px;
+}
+.np-onboarding-action { color: var(--ob-text-3); transition: color 160ms ease, background-color 160ms ease; }
+.np-onboarding-action .np-onboarding-chip { background: var(--ob-surface-2); color: var(--ob-text-2); border: 1px solid var(--ob-border); }
+.np-onboarding-action-current { color: var(--ob-gold); font-weight: 600; background: var(--ob-gold-soft); }
+.np-onboarding-action-current .np-onboarding-chip { background: var(--ob-gold); color: #120D04; border-color: var(--ob-gold); }
+.np-onboarding-action-done { color: var(--ob-text-2); }
+.np-onboarding-action-done .np-onboarding-chip { background: #3A2E17; color: #E9C783; border-color: #4A3A1C; }
+
+.np-onboarding-video { background: var(--ob-bg); border-color: var(--ob-border-soft); }
+.np-onboarding-overlay-play {
+  color: #120D04;
+  background: var(--ob-gold);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 55%);
+}
+.np-onboarding-done { background: rgb(5 5 5 / 78%); backdrop-filter: blur(3px); }
+.np-onboarding-secondary-button {
+  color: var(--ob-text);
+  border-color: var(--ob-border);
+  background: rgb(20 21 24 / 80%);
+}
+.np-onboarding-secondary-button:hover { border-color: rgb(224 161 46 / 50%); }
+.np-onboarding .np-primary-action { background: var(--ob-gold) !important; color: #120D04 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .np-onboarding-fill { transition: none; }
+}
+
+/* Phones held sideways: too short for the stacked layout, so the text would sit below the fold.
+   Use the full screen and put text and clip side by side, like the desktop layout. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .np-onboarding { padding: 0; align-items: stretch; }
+  .np-onboarding .np-onboarding-panel { height: 100dvh; max-height: none; border-radius: 0; border-width: 0; }
+  .np-onboarding .np-onboarding-header { height: 52px; }
+  .np-onboarding .np-onboarding-panel > .overflow-y-auto { padding-top: 8px; padding-bottom: 12px; }
+  .np-onboarding .np-onboarding-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+    column-gap: 20px;
+    margin-top: 12px;
+  }
+  .np-onboarding .np-onboarding-text { order: 1; }
+  .np-onboarding .np-onboarding-media { order: 2; }
+  .np-onboarding .np-onboarding-actions { max-height: 88px; }
+  .np-onboarding .np-onboarding-caption { display: none; }
+}
