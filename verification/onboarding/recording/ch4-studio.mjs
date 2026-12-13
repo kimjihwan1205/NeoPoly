@@ -106,21 +106,75 @@ const result = await record({
       await rec.waitImages();
       await rec.pause(700);
     });
-    await rec.step(20, '파츠 리스트 확정', async () => {
-      await rec.clickOn(btn('리스트 확정'), { badge: 'above', ms: 750, after: 300 });
-      await btn('완료').waitFor({ timeout: 20000 });
-      await rec.waitImages();
-      await rec.pause(700);
+    await rec.step(20, 'AI가 찾은 부위 확인', async () => {
+      // A detected point on the canvas; the matching row in the module list lights up.
+      await rec.clickOn(btn('어깨 갑옷').first(), { badge: 'left', ms: 750, after: 1100 });
     });
-    await rec.step(21, '모듈 세트 확인 후 완료', async () => {
+    await rec.step(21, '모듈 리스트 확정', async () => {
+      await rec.clickOn(btn('리스트 확정'), { badge: 'above', ms: 750, after: 300 });
+      await btn('세트 추가').waitFor({ timeout: 20000 });
+      await rec.waitImages();
+      await rec.pause(900);
+    });
+    await rec.step(22, '모듈 세트 추가', async () => {
+      await rec.clickOn(btn('세트 추가'), { badge: 'left', ms: 750, after: 300 });
+      await btn('세트 생성').waitFor();
+      await rec.pause(500);
+      // The style chips open under the sticky footer; scroll until they sit above it.
+      const gap = await page.evaluate(() => {
+        const chip = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === '중갑 전투 세트');
+        const footer = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('완료'));
+        const footerTop = footer.closest('div').getBoundingClientRect().top;
+        return Math.ceil(chip.getBoundingClientRect().bottom - (footerTop - 56));
+      });
+      if (gap > 0) {
+        await rec.glide(rec.cur.x - 200, rec.cur.y + 40, 400);
+        await rec.wheel(gap, 30, 18);
+        await rec.pause(300);
+      }
+    });
+    await rec.step(23, '세트 스타일 고르기', async () => {
+      await rec.clickOn(btn('중갑 전투 세트'), { badge: 'below', ms: 750, after: 700 });
+    });
+    await rec.step(24, '새 세트 생성', async () => {
+      await rec.clickOn(btn('세트 생성'), { badge: 'left', ms: 700, after: 300 });
+      await page.getByText('Set 02').first().waitFor({ timeout: 20000 });
+      await page.waitForFunction(() => /2개 세트/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 20000 });
+      await rec.pause(2200); // the new set's parts appear
+      await rec.waitImages();
+      await rec.pause(600);
+    });
+    await rec.step(25, '모듈 세트 확인 후 완료', async () => {
       await rec.clickOn(btn('완료'), { badge: 'above', ms: 750, after: 300 });
       await btn('Wireframe').waitFor({ timeout: 20000 });
       await rec.pause(1800); // the 3D viewer loads the sample model
     });
-    await rec.step(22, '와이어프레임으로 전환', async () => {
-      await rec.clickOn(btn('Wireframe'), { badge: 'below', ms: 800, after: 900 });
-      await rec.caption('시연용 샘플 3D 모델이에요', 'bottom');
-      await rec.pause(1600);
+    await rec.step(26, '와이어프레임으로 전환', async () => {
+      await rec.clickOn(btn('Wireframe'), { badge: 'below', ms: 800, after: 1200 });
+    });
+    await rec.step(27, '3D 모듈 세트 열기', async () => {
+      await rec.clickOn(btn(/모듈 세트/, false), { badge: 'left', ms: 800, after: 300 });
+      await btn('모듈 패널 닫기').waitFor();
+      await rec.waitImages();
+      await rec.pause(800);
+    });
+    await rec.step(28, '세트 골라 3D로 보기', async () => {
+      await rec.clickOn(visible(page.getByRole('button', { name: /중갑 전투 세트/ })), { badge: 'tr', at: [0.5, 0.4], ms: 800, after: 300 });
+      await btn('정면').first().waitFor();
+      await rec.waitImages();
+      await rec.pause(1200);
+    });
+    await rec.step(29, '장비 모듈 하나씩 보기', async () => {
+      // The 3D gear tiles inside the set panel (the right-hand edit panel has small tiles with the same names).
+      const tile = async (name) => page.evaluate((name) => {
+        const b = [...document.querySelectorAll('button')].find((el) => el.innerText.includes(name) && el.getBoundingClientRect().width > 100 && el.getBoundingClientRect().x < 960);
+        const r = b.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }, name);
+      await rec.clickOn(await tile('어깨 갑옷'), { badge: 'tr', ms: 750, after: 1000 });
+      await rec.clickOn(await tile('다리 보호대'), { badge: null, ms: 650, after: 900 });
+      await rec.caption('시연용 샘플 3D 모델이에요', 'top');
+      await rec.pause(1700);
     });
   },
 });

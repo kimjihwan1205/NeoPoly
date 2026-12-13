@@ -64,7 +64,10 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
     video.muted = true;
     const attempt = video.play();
     // Autoplay can be refused (e.g. low-power mode); fall back to a visible "play" control.
-    attempt?.catch(() => setPlayState("paused"));
+    // A play() that was cut short because the chapter changed must not mark the new clip paused.
+    attempt?.catch(() => {
+      if (videoRef.current === video && video.paused) setPlayState("paused");
+    });
   }, []);
 
   // Load a chapter whenever it changes and start it if autoplay is on.
@@ -288,6 +291,8 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                   preload="auto"
                   aria-label={`${chapter.label} 실제 화면 시연 영상`}
                   onPlay={() => setPlayState("playing")}
+                  // Seeking a playing clip fires "playing" but not "play"; keep the state in step.
+                  onPlaying={() => setPlayState("playing")}
                   onPause={(event) => {
                     // The browser also fires "pause" right before "ended"; that is not a user pause.
                     if (event.currentTarget.ended) return;

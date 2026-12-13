@@ -18,7 +18,7 @@ test("guide covers the five chapters in the agreed order", () => {
 });
 
 test("action numbers match the badges burned into each review clip", () => {
-  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [4, 10, 4, 22, 8]);
+  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [4, 10, 4, 29, 8]);
   for (const chapter of ONBOARDING_CHAPTERS) {
     assert.equal(chapter.actions[0].start, 0, `${chapter.id} starts at action 1`);
     for (let i = 1; i < chapter.actions.length; i += 1) {
