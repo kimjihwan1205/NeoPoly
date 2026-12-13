@@ -1,7 +1,18 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Pause, Play, RotateCcw, X } from "lucide-react";
 import ModalLayer from "./ModalLayer";
-import { ONBOARDING_CHAPTERS, activeActionIndex } from "../onboarding";
+import { ONBOARDING_CHAPTERS, activeActionIndex, guideLengthLabel } from "../onboarding";
+
+const GUIDE_LENGTH_LABEL = guideLengthLabel();
+
+// Skip warming the next clip when the browser asks to save data.
+const saveData = () => {
+  try {
+    return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+  } catch {
+    return false;
+  }
+};
 
 type PlayState = "playing" | "paused" | "done";
 
@@ -32,7 +43,11 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   const [playState, setPlayState] = useState<PlayState>(autoplay ? "playing" : "paused");
 
   const chapter = ONBOARDING_CHAPTERS[chapterIndex];
+  const nextChapter = ONBOARDING_CHAPTERS[chapterIndex + 1];
   const isLast = chapterIndex === ONBOARDING_CHAPTERS.length - 1;
+  const [preloadNext] = useState(() => !saveData());
+  // Only warm the next clip once the current one can play through, so the two never share bandwidth.
+  const [currentReady, setCurrentReady] = useState(false);
   const actionIndex = activeActionIndex(chapter.actions, time);
   const progress = duration > 0 ? Math.min(1, time / duration) : 0;
 
@@ -58,9 +73,11 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
     if (!video) return;
     setTime(0);
     setDuration(0);
+    setCurrentReady(false);
     video.currentTime = 0;
     if (autoplay) tryPlay();
     else setPlayState("paused");
+    // The next clip itself is warmed by the hidden <video preload> below; the poster covers slow networks.
     const next = ONBOARDING_CHAPTERS[chapterIndex + 1];
     if (next) new Image().src = next.poster;
     // `autoplay` is read once per chapter on purpose, so it is not a dependency.
@@ -159,7 +176,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
         <header className="np-onboarding-header flex h-14 shrink-0 items-center justify-between gap-3 border-b pl-4 pr-1.5 sm:h-16 sm:pl-6 sm:pr-3">
           <div className="flex min-w-0 items-baseline gap-2.5">
             <h2 id={titleId} tabIndex={-1} className="truncate text-[16px] font-semibold leading-[24px] outline-none">NeoPoly 시작 가이드</h2>
-            <span className="np-onboarding-muted hidden text-[12px] leading-[18px] sm:inline">5단계 · 약 1분</span>
+            <span className="np-onboarding-muted hidden text-[12px] leading-[18px] sm:inline">{GUIDE_LENGTH_LABEL}</span>
           </div>
           <button type="button" onClick={onClose} aria-label="시작 가이드 닫기" className="np-onboarding-icon-button flex h-11 w-11 shrink-0 items-center justify-center rounded-full">
             <X className="h-5 w-5" aria-hidden="true" />
@@ -262,11 +279,16 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                   }}
                   onEnded={handleEnded}
                   onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+                  onCanPlayThrough={() => setCurrentReady(true)}
                   onTimeUpdate={(event) => { if (playState !== "playing") setTime(event.currentTarget.currentTime); }}
                   // Tapping the clip pauses/resumes it; keyboard users have the buttons beside the text.
                   onClick={togglePlayback}
                   className="absolute inset-0 h-full w-full cursor-pointer object-cover"
                 />
+                {/* Buffer the next chapter while this one plays so chapters change without a stall. */}
+                {preloadNext && currentReady && nextChapter && (
+                  <video key={`preload-${nextChapter.id}`} src={nextChapter.video} preload="auto" muted playsInline aria-hidden="true" tabIndex={-1} className="hidden" />
+                )}
                 {playState === "paused" && (
                   <button
                     type="button"

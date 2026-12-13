@@ -23,6 +23,8 @@ export interface OnboardingChapter {
   note: string;
   video: string;
   poster: string;
+  /** Clip length in seconds (keep in sync with the mp4; used for the "약 N분" label). */
+  seconds: number;
   actions: OnboardingAction[];
 }
 
@@ -38,7 +40,8 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     note: "시연 화면이에요. 실제 결제는 일어나지 않아요.",
     video: "/onboarding/01-discover.mp4",
     poster: "/onboarding/01-discover.jpg",
-    actions: [at("마켓 선택", 0), at("엘프궁수 작품 열기", 1), at("장바구니에 추가", 2.17)],
+    seconds: 11.6,
+    actions: [at("마켓 선택", 0), at("작품 열기", 1.93), at("스크롤해서 가격 확인", 4.23), at("장바구니에 추가", 8.35)],
   },
   {
     id: "references",
@@ -49,19 +52,19 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     note: "담은 이미지는 Board의 레퍼런스에서 다시 볼 수 있어요.",
     video: "/onboarding/02-references.mp4",
     poster: "/onboarding/02-references.jpg",
-    // Re-recorded from the real app in one take; start times come from the recording log
-    // (verification/onboarding/references-rerecord/after-timeline.json).
+    seconds: 25.6,
+    // Recorded by verification/onboarding/recording/ch2-references.mjs; start times come from its timeline.
     actions: [
-      at("첫 이미지를 하단 독으로 끌기", 0),
-      at("레퍼런스 칸에 놓기", 1.3),
-      at("캐릭터 컨셉에 담기", 2.28),
-      at("스크롤해서 아래 이미지로 이동", 4.5),
-      at("두 번째 이미지를 독으로 끌기", 7.84),
-      at("같은 보드에 한 장 더 담기", 9.36),
-      at("상단 Board 열기", 11.42),
-      at("캐릭터 컨셉 열기", 13.37),
-      at("엘프궁수 검색", 15.3),
-      at("두 번째 이미지 크게 보기", 17.89),
+      at("이미지를 하단 독으로 끌기", 0),
+      at("레퍼런스 칸에 놓기", 2.57),
+      at("담을 보드 고르기", 4.41),
+      at("스크롤해서 다른 이미지 찾기", 6.16),
+      at("다른 이미지도 독으로 끌기", 10.08),
+      at("같은 보드에 한 장 더 담기", 12.85),
+      at("상단 Board 열기", 14.9),
+      at("담은 보드 열기", 17),
+      at("이름으로 이미지 검색", 19.06),
+      at("담은 이미지 크게 보기", 21.56),
     ],
   },
   {
@@ -73,40 +76,42 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     note: "메모는 지금 사용 중인 브라우저에 저장돼요.",
     video: "/onboarding/03-notes.mp4",
     poster: "/onboarding/03-notes.jpg",
-    actions: [at("엘프 궁수 노트 열기", 0), at("노트 편집 누르기", 0.77), at("참고할 내용 입력", 1.67), at("노트 저장", 2.6)],
+    seconds: 11.77,
+    actions: [at("노트 열기", 0), at("노트 편집 누르기", 2.05), at("참고할 내용 입력", 4.17), at("노트 저장", 7.79)],
   },
   {
     id: "studio",
     label: "AI Studio",
     eyebrow: "AI Studio",
     title: "컨셉 이미지부터 3D 모델까지",
-    description: "보드에서 레퍼런스를 불러오고 프롬프트를 정리한 뒤, 이미지와 3D 단계를 차례로 살펴봐요.",
+    description: "보드에서 레퍼런스를 불러오고 프롬프트를 적은 뒤, 이미지와 3D 단계를 차례로 살펴봐요.",
     note: "영상 속 답변·이미지·3D 결과는 미리 준비한 시연용 샘플이에요.",
     video: "/onboarding/04-studio.mp4",
     poster: "/onboarding/04-studio.jpg",
+    seconds: 54.97,
     actions: [
       at("상단 AI Studio 메뉴 열기", 0),
-      at("Full Workflow 시작", 1),
-      at("워크플로우 안내 확인", 2.23),
-      at("보드에서 가져오기", 4.5),
-      at("레퍼런스 탭 열기", 5.67),
-      at("보드 목록 펼치기", 6.77),
-      at("오크 전사 무드 선택", 7.5),
-      at("첫 레퍼런스 선택", 8.33),
-      at("두 번째 레퍼런스 선택", 9.2),
-      at("선택한 두 장 가져오기", 9.9),
-      at("채팅에 아이디어 입력", 10.87),
-      at("아이디어 보내기", 13.2),
-      at("샘플 답변 확인 후 초안 편집", 14.83),
-      at("프롬프트 확인 후 작업 시작", 17.17),
-      at("오크 컨셉 샘플 선택", 19.5),
-      at("턴어라운드 선택", 21.17),
-      at("이미지 모듈화 선택", 22.53),
-      at("선택한 설정으로 정교화", 23.4),
-      at("여러 각도 확인 후 모듈화", 25.07),
-      at("파츠 리스트 확정", 27.27),
-      at("장비 세트 확인 후 완료", 29.3),
-      at("와이어프레임으로 전환", 31.4),
+      at("Full Workflow 시작", 1.96),
+      at("워크플로우 안내 확인", 3.9),
+      at("보드에서 가져오기", 6.24),
+      at("레퍼런스 탭 열기", 8.11),
+      at("보드 목록 펼치기", 9.81),
+      at("가져올 보드 선택", 11.51),
+      at("레퍼런스 고르기", 13.24),
+      at("한 장 더 고르기", 14.94),
+      at("고른 이미지 가져오기", 16.65),
+      at("채팅에 아이디어 입력", 18.65),
+      at("아이디어 보내기", 21.94),
+      at("프롬프트 초안 작성", 24.46),
+      at("프롬프트 확인 후 작업 시작", 28.1),
+      at("컨셉 샘플 선택", 30.2),
+      at("턴어라운드 선택", 31.9),
+      at("이미지 모듈화 선택", 33.61),
+      at("선택한 설정으로 정교화", 35.31),
+      at("여러 각도 확인 후 모듈화", 37.36),
+      at("파츠 리스트 확정", 44.11),
+      at("모듈 세트 확인 후 완료", 47.02),
+      at("와이어프레임으로 전환", 50.28),
     ],
   },
   {
@@ -118,10 +123,11 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     note: "등록 직전 미리보기까지만 보여줘요. 실제 공개·판매는 되지 않아요.",
     video: "/onboarding/05-upload.mp4",
     poster: "/onboarding/05-upload.jpg",
+    seconds: 11.03,
     actions: [
       at("콘텐츠 관리 열기", 0),
       at("새 콘텐츠 업로드", 1),
-      at("오크 프로젝트 선택", 2.27),
+      at("등록할 프로젝트 선택", 2.27),
       at("마켓에서 판매 선택", 3.3),
       at("작품 정보 확인", 4.13),
       at("카테고리 확인 후 다음", 5.2),
@@ -130,6 +136,13 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     ],
   },
 ];
+
+/** Header label such as "5단계 · 약 2분", from the real clip lengths. */
+export function guideLengthLabel(chapters: OnboardingChapter[] = ONBOARDING_CHAPTERS): string {
+  const total = chapters.reduce((sum, chapter) => sum + chapter.seconds, 0);
+  const minutes = Math.max(1, Math.round(total / 60));
+  return `${chapters.length}단계 · 약 ${minutes}분`;
+}
 
 /** Index of the numbered action that is current at `time` seconds into the clip. */
 export function activeActionIndex(actions: OnboardingAction[], time: number): number {

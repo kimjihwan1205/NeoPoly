@@ -5,6 +5,7 @@ import {
   ONBOARDING_CHAPTERS,
   ONBOARDING_STORAGE_KEY,
   activeActionIndex,
+  guideLengthLabel,
   markOnboardingHintDismissed,
   shouldShowOnboardingHint,
 } from "./onboarding";
@@ -17,13 +18,28 @@ test("guide covers the five chapters in the agreed order", () => {
 });
 
 test("action numbers match the badges burned into each review clip", () => {
-  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [3, 10, 4, 22, 8]);
+  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [4, 10, 4, 22, 8]);
   for (const chapter of ONBOARDING_CHAPTERS) {
     assert.equal(chapter.actions[0].start, 0, `${chapter.id} starts at action 1`);
     for (let i = 1; i < chapter.actions.length; i += 1) {
       assert.ok(chapter.actions[i].start > chapter.actions[i - 1].start, `${chapter.id} action ${i + 1} is later`);
     }
+    assert.ok(chapter.actions.at(-1)!.start < chapter.seconds, `${chapter.id} last action starts inside the clip`);
   }
+});
+
+test("action copy names the step, not a specific sample work", () => {
+  for (const chapter of ONBOARDING_CHAPTERS) {
+    for (const action of chapter.actions) {
+      assert.doesNotMatch(action.label, /엘프|궁수|오크|와이번|공룡|코뿔소|캐릭터 컨셉|전사 무드/, `${chapter.id}: ${action.label}`);
+    }
+  }
+});
+
+test("the header states the real total length", () => {
+  assert.equal(guideLengthLabel([{ seconds: 50 }, { seconds: 45 }] as never), "2단계 · 약 2분");
+  assert.equal(guideLengthLabel([{ seconds: 20 }] as never), "1단계 · 약 1분");
+  assert.match(guideLengthLabel(), /^5단계 · 약 \d+분$/);
 });
 
 test("every chapter clip and poster ships with the app", () => {
@@ -46,12 +62,23 @@ test("copy does not present demo output as live AI generation or a real sale", (
 });
 
 test("the current action follows the clip time", () => {
-  const actions = ONBOARDING_CHAPTERS[0].actions;
-  assert.equal(activeActionIndex(actions, 0), 0);
-  assert.equal(activeActionIndex(actions, 0.99), 0);
-  assert.equal(activeActionIndex(actions, 1), 1);
-  assert.equal(activeActionIndex(actions, 2.5), 2);
-  assert.equal(activeActionIndex(actions, 99), 2);
+  for (const chapter of ONBOARDING_CHAPTERS) {
+    const { actions } = chapter;
+    actions.forEach((action, index) => {
+      assert.equal(activeActionIndex(actions, action.start), index, `${chapter.id} action ${index + 1} at its start`);
+      if (index > 0) assert.equal(activeActionIndex(actions, action.start - 0.05), index - 1, `${chapter.id} before action ${index + 1}`);
+    });
+    assert.equal(activeActionIndex(actions, 999), actions.length - 1);
+  }
+});
+
+test("every action stays current long enough to read", () => {
+  for (const chapter of ONBOARDING_CHAPTERS.filter((item) => item.id !== "upload")) {
+    const ends = [...chapter.actions.slice(1).map((action) => action.start), chapter.seconds];
+    chapter.actions.forEach((action, index) => {
+      assert.ok(ends[index] - action.start >= 1.6, `${chapter.id}: "${action.label}" is shown for ${(ends[index] - action.start).toFixed(2)}s`);
+    });
+  }
 });
 
 test("the optional hint is suppressed after dismissal, including legacy guide dismissals", () => {
