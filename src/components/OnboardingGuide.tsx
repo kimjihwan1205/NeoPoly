@@ -99,7 +99,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   // Keep the current action visible inside the list without scrolling the page.
   useEffect(() => {
     const list = listRef.current;
-    const row = list?.children[actionIndex] as HTMLElement | undefined;
+    const row = list?.children[actionIndex] as HTMLElement | undefined; // the <li>; its button fills it
     if (!list || !row) return;
     // The list is `relative`, so it is the rows' offsetParent and offsetTop is already list-relative.
     const target = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
@@ -127,6 +127,17 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
     if (!video) return;
     video.currentTime = 0;
     setTime(0);
+    setAutoplay(true);
+    tryPlay();
+  };
+
+  // Clicking a numbered action replays the clip from that action (also from the "done" overlay).
+  const playFromAction = (index: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const start = chapter.actions[index]?.start ?? 0;
+    video.currentTime = start;
+    setTime(start);
     setAutoplay(true);
     tryPlay();
   };
@@ -238,13 +249,18 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                 {chapter.actions.map((action, index) => {
                   const state = playState === "done" || index < actionIndex ? "done" : index === actionIndex ? "current" : "next";
                   return (
-                    <li
-                      key={action.label}
-                      aria-current={state === "current" ? "step" : undefined}
-                      className={`np-onboarding-action flex min-h-[40px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] leading-[24px] np-onboarding-action-${state}`}
-                    >
-                      <span className="np-onboarding-chip flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold tabular-nums">{index + 1}</span>
-                      <span className="min-w-0">{action.label}</span>
+                    <li key={action.label}>
+                      <button
+                        type="button"
+                        onClick={() => playFromAction(index)}
+                        aria-current={state === "current" ? "step" : undefined}
+                        aria-label={`${index + 1}. ${action.label}부터 보기`}
+                        className={`np-onboarding-action flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] leading-[24px] np-onboarding-action-${state}`}
+                      >
+                        <span className="np-onboarding-chip flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold tabular-nums">{index + 1}</span>
+                        <span className="min-w-0 flex-1">{action.label}</span>
+                        <Play className="np-onboarding-action-play h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </button>
                     </li>
                   );
                 })}
