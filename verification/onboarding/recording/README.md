@@ -34,6 +34,6 @@ PLAYWRIGHT_MODULE=/path/to/node_modules/playwright/index.mjs node ch1-discover.m
 | `ch1-discover.mjs` | 작품 탐색 |
 | `ch2-references.mjs` | 레퍼런스 |
 | `ch3-notes.mjs` | 메모 |
-| `ch4-studio.mjs` | AI Studio (레퍼런스 → 프롬프트 → 컨셉 → 턴어라운드 → 모듈화·세트 추가 → 3D 모듈 세트 보기) |
+| `ch4-studio.mjs` | AI Studio (레퍼런스 → 프롬프트 → 컨셉 → 턴어라운드 일관성 바로 적용 → 모듈화·세트 3개 추가 → 3D 모델 회전·세트별 4방향 → 리메시·텍스처 → 렌더 이미지 생성·프로젝트 저장) |
 
 5장(제품 등록)은 아직 스크립트가 없습니다. 기존 영상은 main에 없는 등록 창(10월 미완성 작업)을 녹화한 것이라, 다시 녹화할 방향을 정해야 합니다.

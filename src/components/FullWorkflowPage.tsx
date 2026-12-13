@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Plus,
   MoreHorizontal,
@@ -291,6 +291,15 @@ export default function FullWorkflowPage({
   const [messages, setMessages] = useState<MessageInfo[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState("");
   const [promptDraft, setPromptDraft] = useState("");
+  // The prompt box is contentEditable: React re-rendering its text on every keystroke moved the
+  // caret to the start (typed text came out reversed). Write to the DOM only when the state
+  // differs from what is already on screen, e.g. when a note is added to the prompt.
+  const syncPromptEditor = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el && el.innerText !== promptDraft) el.innerText = promptDraft;
+    },
+    [promptDraft],
+  );
   const [isBoardPopupOpen, setIsBoardPopupOpen] = useState(false);
   const [boardPopupView, setBoardPopupView] = useState<"notes" | "references">("notes");
   const [boardSelectedNotes, setBoardSelectedNotes] = useState<number[]>([]);
@@ -1364,14 +1373,12 @@ export default function FullWorkflowPage({
                       <div
                         className="flex-1 overflow-y-auto custom-scrollbar text-[15px] text-neutral-100 font-medium leading-[1.65] bg-[#141518] p-3 rounded-lg border border-[#1F2329] focus:outline-none"
                         contentEditable
-                        suppressContentEditableWarning
+                        ref={syncPromptEditor}
                         onInput={(e) => {
                           setPromptDraft(e.currentTarget.innerText);
                           setHasUnsavedChanges(true);
                         }}
-                      >
-                        {promptDraft}
-                      </div>
+                      />
 
                       <div className="mt-2 text-right text-[14px] text-neutral-400 shrink-0">
                         {promptDraft.length} / 1500

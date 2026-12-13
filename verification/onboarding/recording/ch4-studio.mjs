@@ -99,81 +99,158 @@ const result = await record({
       await rec.waitImages();
       await rec.pause(700);
     });
-    await rec.step(19, '여러 각도 확인 후 모듈화', async () => {
-      await rec.clickOn(btn('측면'), { badge: 'above', ms: 700, after: 800 });
+    // Scroll the element under the cursor's scroll container until `target` sits inside [top, bottom].
+    const bringIntoView = async (target, { top = 110, bottom = 700, at = null } = {}) => {
+      const b = await target.first().boundingBox();
+      if (!b) return;
+      const delta = b.y < top ? b.y - top : b.y + b.height > bottom ? b.y + b.height - bottom : 0;
+      if (!delta) return;
+      if (at) await rec.glide(at.x, at.y, 450);
+      await rec.wheel(delta, 30, 18);
+      await rec.pause(350);
+    };
+
+    // Turnaround: the consistency panel lists issues; hovering a row reveals its "바로 적용" button.
+    const issueRow = () => page.locator('div[role=button]').filter({ has: page.getByRole('button', { name: /바로 적용/ }) }).first();
+    const applyIssue = async () => {
+      const row = issueRow();
+      await rec.moveTo(row, { badge: 'left', at: [0.4, 0.5], ms: 650 });
+      await rec.pause(550); // the "바로 적용" button fades in on hover
+      await rec.clickOn(row.getByRole('button', { name: /바로 적용/ }), { badge: null, ms: 450, after: 300 });
+      await page.waitForFunction(() => !/적용 중/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 10000 });
+      await rec.pause(500);
+    };
+    await rec.step(19, '일관성 문제 바로 적용', applyIssue);
+    await rec.step(20, '남은 문제도 바로 적용', async () => {
+      while (await issueRow().count()) await applyIssue();
+    });
+    await rec.step(21, '일관성 통과 후 모듈화 진행', async () => {
+      await rec.moveTo(page.getByText('확인할 일관성 문제가 없습니다.'), { badge: 'left', at: [0.35, 0.5], ms: 700 });
+      await rec.pause(1100);
       await rec.clickOn(btn('모듈화 진행'), { badge: 'above', ms: 650, after: 300 });
       await btn('리스트 확정').waitFor({ timeout: 20000 });
       await rec.waitImages();
       await rec.pause(700);
     });
-    await rec.step(20, 'AI가 찾은 부위 확인', async () => {
+    await rec.step(22, 'AI가 찾은 부위 확인', async () => {
       // A detected point on the canvas; the matching row in the module list lights up.
       await rec.clickOn(btn('어깨 갑옷').first(), { badge: 'left', ms: 750, after: 1100 });
     });
-    await rec.step(21, '모듈 리스트 확정', async () => {
+    await rec.step(23, '모듈 리스트 확정', async () => {
       await rec.clickOn(btn('리스트 확정'), { badge: 'above', ms: 750, after: 300 });
       await btn('세트 추가').waitFor({ timeout: 20000 });
       await rec.waitImages();
       await rec.pause(900);
     });
-    await rec.step(22, '모듈 세트 추가', async () => {
-      await rec.clickOn(btn('세트 추가'), { badge: 'left', ms: 750, after: 300 });
+
+    // Module sets: Set 01 already exists; add three more with the suggested styles.
+    const content = { x: 700, y: 430 };
+    const setCount = () => page.evaluate(() => +((document.querySelector('main')?.innerText.match(/(\d+)개 세트/) || [])[1] || 0));
+    const addSet = async (n, label, tag) => rec.step(n, label, async () => {
+      const before = await setCount();
+      await bringIntoView(btn('세트 추가'), { at: content });
+      await rec.clickOn(btn('세트 추가'), { badge: 'left', ms: 700, after: 300 });
       await btn('세트 생성').waitFor();
-      await rec.pause(500);
+      await rec.pause(400);
       // The style chips open under the sticky footer; scroll until they sit above it.
-      const gap = await page.evaluate(() => {
-        const chip = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === '중갑 전투 세트');
+      const footerTop = await page.evaluate(() => {
         const footer = [...document.querySelectorAll('button')].find((b) => b.innerText.trim().startsWith('완료'));
-        const footerTop = footer.closest('div').getBoundingClientRect().top;
-        return Math.ceil(chip.getBoundingClientRect().bottom - (footerTop - 56));
+        return footer.closest('div').getBoundingClientRect().top;
       });
-      if (gap > 0) {
-        await rec.glide(rec.cur.x - 200, rec.cur.y + 40, 400);
-        await rec.wheel(gap, 30, 18);
-        await rec.pause(300);
-      }
-    });
-    await rec.step(23, '세트 스타일 고르기', async () => {
-      await rec.clickOn(btn('중갑 전투 세트'), { badge: 'below', ms: 750, after: 700 });
-    });
-    await rec.step(24, '새 세트 생성', async () => {
-      await rec.clickOn(btn('세트 생성'), { badge: 'left', ms: 700, after: 300 });
-      await page.getByText('Set 02').first().waitFor({ timeout: 20000 });
-      await page.waitForFunction(() => /2개 세트/.test(document.querySelector('main')?.innerText || ''), null, { timeout: 20000 });
-      await rec.pause(2200); // the new set's parts appear
+      await bringIntoView(btn(tag), { bottom: footerTop - 56, at: { x: rec.cur.x - 200, y: rec.cur.y + 40 } });
+      await rec.clickOn(btn(tag), { badge: 'below', ms: 650, after: 500 });
+      await rec.clickOn(btn('세트 생성'), { badge: 'left', ms: 600, after: 300 });
+      await page.waitForFunction((want) => new RegExp(`${want}개 세트`).test(document.querySelector('main')?.innerText || ''), before + 1, { timeout: 20000 });
+      await rec.pause(1500); // the new set's parts appear and the page scrolls to it
       await rec.waitImages();
-      await rec.pause(600);
+      await rec.pause(400);
     });
-    await rec.step(25, '모듈 세트 확인 후 완료', async () => {
+    await addSet(24, '모듈 세트 추가 (1/3)', '중갑 전투 세트');
+    await addSet(25, '모듈 세트 추가 (2/3)', '습격 전투 세트');
+    await addSet(26, '모듈 세트 추가 (3/3)', '부족 정찰 세트');
+    await rec.step(27, '추가한 세트 확인 후 완료', async () => {
+      await rec.glide(content.x, content.y, 500);
+      // Scroll up until Set 01 is near the top, then back down past Set 04.
+      const up = await page.evaluate(() => {
+        const label = [...document.querySelectorAll('main *')].find((e) => e.childElementCount === 0 && e.textContent.trim() === 'Set 01');
+        return label ? Math.min(0, label.getBoundingClientRect().top - 150) : 0;
+      });
+      await rec.wheel(up, 50, 20);
+      await rec.pause(900);
+      await rec.wheel(-up + 200, 60, 20);
+      await rec.pause(700);
       await rec.clickOn(btn('완료'), { badge: 'above', ms: 750, after: 300 });
       await btn('Wireframe').waitFor({ timeout: 20000 });
       await rec.pause(1800); // the 3D viewer loads the sample model
     });
-    await rec.step(26, '와이어프레임으로 전환', async () => {
-      await rec.clickOn(btn('Wireframe'), { badge: 'below', ms: 800, after: 1200 });
+
+    // 3D modeling.
+    await rec.step(28, '모델 한 바퀴 돌려 보기', async () => {
+      await rec.clickOn(btn('회전'), { badge: 'right', ms: 700, after: 300, keepBadge: true });
+      // OrbitControls turns 360° for a drag as wide as the canvas is tall.
+      const c = await page.evaluate(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+      const from = { x: c.x + c.w / 2 - c.h / 2, y: c.y + c.h * 0.6 };
+      await rec.glide(from.x, from.y, 650);
+      await rec.pause(200);
+      await page.mouse.down();
+      await rec.glide(from.x + c.h, from.y, 3200);
+      await rec.pause(150);
+      await page.mouse.up();
+      await rec.hideBadge();
+      await rec.pause(700);
     });
-    await rec.step(27, '3D 모듈 세트 열기', async () => {
+    await rec.step(29, '3D 모듈 세트 열기', async () => {
       await rec.clickOn(btn(/모듈 세트/, false), { badge: 'left', ms: 800, after: 300 });
       await btn('모듈 패널 닫기').waitFor();
       await rec.waitImages();
       await rec.pause(800);
     });
-    await rec.step(28, '세트 골라 3D로 보기', async () => {
-      await rec.clickOn(visible(page.getByRole('button', { name: /중갑 전투 세트/ })), { badge: 'tr', at: [0.5, 0.4], ms: 800, after: 300 });
-      await btn('정면').first().waitFor();
+    // Buttons inside the 3D set panel (the right-hand edit panel and the save dialog reuse some labels).
+    const panelButton = (text) => page.evaluate((text) => {
+      const b = [...document.querySelectorAll('button')].find((el) => el.innerText.trim() === text && el.getBoundingClientRect().x < 960 && el.getBoundingClientRect().width > 0);
+      const r = b.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }, text);
+    const viewSet = async (n, label, name, last = false) => rec.step(n, label, async () => {
+      const card = visible(page.getByRole('button', { name: new RegExp(name) }));
+      await bringIntoView(card, { top: 340, bottom: 780, at: { x: 630, y: 560 } });
+      await rec.clickOn(card, { badge: 'tr', at: [0.5, 0.4], ms: 700, after: 300 });
+      await page.getByText('3D 장비 모듈').waitFor();
       await rec.waitImages();
-      await rec.pause(1200);
+      await rec.pause(500);
+      for (const [i, view] of ['정면', '45도', '측면', '후면'].entries()) {
+        await rec.clickOn(await panelButton(view), { badge: i === 0 ? 'above' : null, ms: 450, hold: 150, after: 550 });
+      }
+      if (last) await rec.clickOn(btn('모듈 패널 닫기'), { badge: null, ms: 600, after: 500 });
+      else await rec.clickOn(await panelButton('생성 모듈 세트'), { badge: null, ms: 600, after: 500 });
     });
-    await rec.step(29, '장비 모듈 하나씩 보기', async () => {
-      // The 3D gear tiles inside the set panel (the right-hand edit panel has small tiles with the same names).
-      const tile = async (name) => page.evaluate((name) => {
-        const b = [...document.querySelectorAll('button')].find((el) => el.innerText.includes(name) && el.getBoundingClientRect().width > 100 && el.getBoundingClientRect().x < 960);
-        const r = b.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      }, name);
-      await rec.clickOn(await tile('어깨 갑옷'), { badge: 'tr', ms: 750, after: 1000 });
-      await rec.clickOn(await tile('다리 보호대'), { badge: null, ms: 650, after: 900 });
-      await rec.caption('시연용 샘플 3D 모델이에요', 'top');
+    await viewSet(30, '첫 번째 세트 4방향 보기', '해골 전사 세트');
+    await viewSet(31, '두 번째 세트 4방향 보기', '중갑 전투 세트');
+    await viewSet(32, '세 번째 세트 4방향 보기', '습격 전투 세트');
+    await viewSet(33, '네 번째 세트 4방향 보기', '부족 정찰 세트', true);
+    await rec.step(34, '리메시 단계로 넘어가기', async () => {
+      await rec.clickOn(btn('다음 단계: 리메시'), { badge: 'above', ms: 750, after: 700 });
+    });
+    await rec.step(35, '텍스처 최적화 단계로 넘어가기', async () => {
+      await rec.clickOn(btn('다음 단계: 텍스처 최적화'), { badge: 'above', ms: 500, after: 700 });
+    });
+    await rec.step(36, '저장하기', async () => {
+      await rec.clickOn(btn('저장하기'), { badge: 'above', ms: 500, after: 300 });
+      await page.getByText('프로젝트로 저장').waitFor({ timeout: 20000 });
+      await rec.waitImages();
+      await rec.pause(900);
+    });
+    await rec.step(37, '렌더 이미지 생성', async () => {
+      await rec.clickOn(btn('렌더 이미지 생성'), { badge: 'below', ms: 750, after: 700 });
+      await rec.clickOn(btn('생성'), { badge: 'left', ms: 600, after: 300 });
+      await page.getByAltText('환경 렌더 이미지').waitFor({ timeout: 20000 });
+      await rec.waitImages();
+      await rec.pause(1300);
+    });
+    await rec.step(38, '프로젝트 저장', async () => {
+      await rec.clickOn(btn('프로젝트 저장'), { badge: 'above', ms: 800, after: 1500 });
+      await rec.waitImages();
+      await rec.caption('내 프로젝트에 저장됐어요');
       await rec.pause(1700);
     });
   },
