@@ -23,6 +23,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   const listRef = useRef<HTMLOListElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const restartRef = useRef<HTMLButtonElement>(null);
+  const focusRestartRef = useRef(false);
   const [chapterIndex, setChapterIndex] = useState(0);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -88,6 +89,14 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
     list.scrollTo({ top: Math.max(0, target), behavior: prefersReducedMotion() ? "auto" : "smooth" });
   }, [actionIndex, chapterIndex]);
 
+  // "ended" is not a discrete event, so React may commit the done state after the next frame;
+  // move focus once the overlay (and its restart button) has actually rendered.
+  useEffect(() => {
+    if (playState !== "done" || !focusRestartRef.current) return;
+    focusRestartRef.current = false;
+    restartRef.current?.focus({ preventScroll: true });
+  }, [playState]);
+
   const goTo = (index: number) => {
     if (index === chapterIndex) {
       replay();
@@ -129,7 +138,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
       const hadFocus = document.activeElement === toggleRef.current;
       setTime(duration);
       setPlayState("done");
-      if (hadFocus) requestAnimationFrame(() => restartRef.current?.focus({ preventScroll: true }));
+      focusRestartRef.current = hadFocus;
       return;
     }
     setChapterIndex((index) => index + 1);

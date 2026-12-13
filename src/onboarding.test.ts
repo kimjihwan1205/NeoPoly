@@ -5,8 +5,8 @@ import {
   ONBOARDING_CHAPTERS,
   ONBOARDING_STORAGE_KEY,
   activeActionIndex,
-  markOnboardingDismissed,
-  shouldShowOnboarding,
+  markOnboardingHintDismissed,
+  shouldShowOnboardingHint,
 } from "./onboarding";
 
 test("guide covers the five chapters in the agreed order", () => {
@@ -17,7 +17,7 @@ test("guide covers the five chapters in the agreed order", () => {
 });
 
 test("action numbers match the badges burned into each review clip", () => {
-  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [3, 9, 4, 22, 8]);
+  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [3, 10, 4, 22, 8]);
   for (const chapter of ONBOARDING_CHAPTERS) {
     assert.equal(chapter.actions[0].start, 0, `${chapter.id} starts at action 1`);
     for (let i = 1; i < chapter.actions.length; i += 1) {
@@ -54,22 +54,23 @@ test("the current action follows the clip time", () => {
   assert.equal(activeActionIndex(actions, 99), 2);
 });
 
-test("the guide shows until it is closed, then stays closed after a refresh", () => {
+test("the optional hint is suppressed after dismissal, including legacy guide dismissals", () => {
   const store = new Map<string, string>();
   const storage = {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => { store.set(key, value); },
   };
-  assert.equal(shouldShowOnboarding(storage), true);
-  assert.equal(markOnboardingDismissed(storage, new Date("2026-12-08T00:00:00Z")), true);
+  assert.equal(shouldShowOnboardingHint(storage), true);
+  assert.equal(markOnboardingHintDismissed(storage, new Date("2026-12-08T00:00:00Z")), true);
   assert.equal(store.get(ONBOARDING_STORAGE_KEY), JSON.stringify({ dismissedAt: "2026-12-08T00:00:00.000Z" }));
-  assert.equal(shouldShowOnboarding(storage), false);
+  assert.equal(shouldShowOnboardingHint(storage), false);
 });
 
-test("corrupt or blocked storage falls back to showing the guide", () => {
-  assert.equal(shouldShowOnboarding({ getItem: () => "{" }), true);
-  assert.equal(shouldShowOnboarding({ getItem: () => { throw new Error("blocked"); } }), true);
-  assert.equal(markOnboardingDismissed({ setItem: () => { throw new Error("quota"); } }), false);
+test("corrupt or blocked storage only falls back to showing the hint", () => {
+  assert.equal(shouldShowOnboardingHint({ getItem: () => "{" }), true);
+  assert.equal(shouldShowOnboardingHint({ getItem: () => "null" }), true);
+  assert.equal(shouldShowOnboardingHint({ getItem: () => { throw new Error("blocked"); } }), true);
+  assert.equal(markOnboardingHintDismissed({ setItem: () => { throw new Error("quota"); } }), false);
 });
 
 test("the header keeps a guide button that reopens the onboarding", () => {

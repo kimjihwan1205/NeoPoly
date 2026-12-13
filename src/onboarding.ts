@@ -45,20 +45,23 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
     label: "레퍼런스",
     eyebrow: "Board",
     title: "마음에 드는 이미지 모아두기",
-    description: "이미지를 하단 독으로 끌어 보드에 담고, 스크롤해서 한 장 더 담아요.",
+    description: "작품 이미지를 하단 독으로 끌면 클릭 없이 독이 펼쳐져요. 보드에 담고, 스크롤해서 아래 이미지도 한 장 더 담아요.",
     note: "담은 이미지는 Board의 레퍼런스에서 다시 볼 수 있어요.",
     video: "/onboarding/02-references.mp4",
     poster: "/onboarding/02-references.jpg",
+    // Re-recorded from the real app in one take; start times come from the recording log
+    // (verification/onboarding/references-rerecord/after-timeline.json).
     actions: [
       at("첫 이미지를 하단 독으로 끌기", 0),
-      at("캐릭터 컨셉에 담기", 2.17),
-      at("아래로 스크롤", 3),
-      at("다른 이미지를 레퍼런스로 끌기", 5.23),
-      at("같은 보드에 한 장 더 담기", 6.73),
-      at("상단 Board 열기", 7.53),
-      at("캐릭터 컨셉 열기", 8.7),
-      at("엘프궁수 검색", 9.77),
-      at("두 번째 이미지 크게 보기", 10.73),
+      at("레퍼런스 칸에 놓기", 1.3),
+      at("캐릭터 컨셉에 담기", 2.28),
+      at("스크롤해서 아래 이미지로 이동", 4.5),
+      at("두 번째 이미지를 독으로 끌기", 7.84),
+      at("같은 보드에 한 장 더 담기", 9.36),
+      at("상단 Board 열기", 11.42),
+      at("캐릭터 컨셉 열기", 13.37),
+      at("엘프궁수 검색", 15.3),
+      at("두 번째 이미지 크게 보기", 17.89),
     ],
   },
   {
@@ -144,14 +147,14 @@ interface OnboardingRecord {
   dismissedAt?: string;
 }
 
-/** True only when this browser has never closed the guide. */
-export function shouldShowOnboarding(storage?: Pick<Storage, "getItem">): boolean {
+/** Reuse the original dismissal record so returning visitors never receive a new prompt. */
+export function shouldShowOnboardingHint(storage?: Pick<Storage, "getItem">): boolean {
   const record = readJSON<OnboardingRecord>(ONBOARDING_STORAGE_KEY, {}, storage);
-  return typeof record.dismissedAt !== "string";
+  return typeof record?.dismissedAt !== "string";
 }
 
-/** Remember that the guide was closed, so a refresh does not reopen it. */
-export function markOnboardingDismissed(
+/** Remember a dismissed or used hint. The guide itself is always opt-in. */
+export function markOnboardingHintDismissed(
   storage?: Pick<Storage, "setItem">,
   now: Date = new Date(),
 ): boolean {

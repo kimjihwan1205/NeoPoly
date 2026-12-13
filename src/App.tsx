@@ -51,7 +51,7 @@ import { mergeBoardPlans } from './boardState';
 import { saveNote, noteDate } from './noteState';
 import ModalLayer from './components/ModalLayer';
 import OnboardingGuide from './components/OnboardingGuide';
-import { markOnboardingDismissed, shouldShowOnboarding } from './onboarding';
+import { markOnboardingHintDismissed, shouldShowOnboardingHint } from './onboarding';
 
 // --- Constants & Updated Asset Data ---
 
@@ -916,6 +916,26 @@ function PurchaseCompleteDialog({
   );
 }
 
+type GuideSource = 'header' | 'menu';
+
+function FirstVisitGuideHint({ position, onOpen, onDismiss }: {
+  position: 'mobile' | 'desktop';
+  onOpen: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div role="group" aria-label="첫 방문 가이드 안내" className={`np-guide-hint np-guide-hint--${position}`}>
+      <button type="button" className="np-guide-hint-action" onClick={onOpen}>
+        <span>처음이신가요?</span>
+        <strong>가이드 보기 <ChevronRight className="h-4 w-4" aria-hidden="true" /></strong>
+      </button>
+      <button type="button" className="np-guide-hint-close" onClick={onDismiss} aria-label="첫 방문 안내 닫기">
+        <X className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function Header({
   onNavigate,
   currentPage,
@@ -926,6 +946,8 @@ function Header({
   profile,
   onOpenProduct,
   onOpenGuide,
+  showGuideHint,
+  onDismissGuideHint,
 }: {
   onNavigate?: (page: any) => void;
   currentPage?: string;
@@ -935,7 +957,9 @@ function Header({
   onOpenProduct: (assetId: number) => void;
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
-  onOpenGuide: (source: 'header' | 'menu') => void;
+  onOpenGuide: (source: GuideSource) => void;
+  showGuideHint: boolean;
+  onDismissGuideHint: (source: GuideSource) => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -1209,6 +1233,7 @@ function Header({
       compactOnly: true,
     },
   ];
+  const canShowGuideHint = showGuideHint && !isMobileMenuOpen && !isCartOpen && !isNotifOpen && !isProfileMenuOpen && !isFocused;
   const handleMobileNav = (action: () => void) => {
     action();
     setIsMobileMenuOpen(false);
@@ -1237,6 +1262,7 @@ function Header({
         >
           {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
+        {canShowGuideHint && <FirstVisitGuideHint position="mobile" onOpen={() => onOpenGuide('menu')} onDismiss={() => onDismissGuideHint('menu')} />}
         <div className="flex items-center">
           <img referrerPolicy="no-referrer" 
             src="/images/logo.png?v=2" 
@@ -1533,7 +1559,8 @@ function Header({
         </div>
         
         <div className="flex shrink-0 items-center gap-0 md:gap-2 lg:gap-4">
-          {/* First-visit guide: reopens the onboarding after it was closed. */}
+          {/* Permanent guide entry; the optional first-visit hint is anchored here. */}
+          <div className="relative hidden sm:block">
           <button
             type="button"
             onClick={() => {
@@ -1553,6 +1580,8 @@ function Header({
               <span className="hidden text-[14px] font-medium xl:inline">가이드</span>
             </span>
           </button>
+          {canShowGuideHint && <FirstVisitGuideHint position="desktop" onOpen={() => onOpenGuide('header')} onDismiss={() => onDismissGuideHint('header')} />}
+          </div>
           {/* Cart Icon + Dropdown */}
           <div className="relative" ref={cartRef}>
             <button 
@@ -2953,6 +2982,13 @@ function ProductDetailPage({
     mobileThumbnailRailRef.current?.scrollTo({ left: 0 });
   }, [asset.id]);
 
+  // Each gallery image carries the picture that is actually shown, so dragging a lower detail
+  // image to the dock saves that image instead of the product thumbnail a second time.
+  const dragGalleryImage = (event: React.DragEvent<HTMLElement>) => {
+    const shown = event.currentTarget.querySelector("img")?.getAttribute("src");
+    onAssetDragStart?.(shown ? { ...asset, image: shown } : asset, event);
+  };
+
   const moveMobileGallery = (nextIndex: number) => {
     const galleryElement = mobileGalleryRef.current;
     if (!galleryElement) return;
@@ -2993,7 +3029,7 @@ function ProductDetailPage({
 
         <div
           draggable
-          onDragStart={(event) => onAssetDragStart?.(asset, event)}
+          onDragStart={dragGalleryImage}
           className="np-product-media group relative left-1/2 mb-6 hidden h-[clamp(360px,32.6vw,600px)] w-screen -translate-x-1/2 overflow-hidden border-y border-[#1F2329] bg-[#0A0B0D] lg:block"
         >
           <SmartProductImage
@@ -3131,7 +3167,7 @@ function ProductDetailPage({
               <div
                 key={order}
                 draggable
-                onDragStart={(event) => onAssetDragStart?.(asset, event)}
+                onDragStart={dragGalleryImage}
                 className="np-product-media group relative overflow-hidden rounded-lg border border-[#1F2329] bg-[#0A0B0D]"
               >
                 <SmartProductImage
@@ -5488,30 +5524,30 @@ export default function App() {
   }));
 
   const [storageError, setStorageError] = useState(false);
-  // First visit: show the guide until it is closed once; the header button reopens it.
-  const [isGuideOpen, setIsGuideOpen] = useState(() => shouldShowOnboarding());
-  const guideOpenedFromMenuRef = useRef(false);
+  // Never open the guide on mount; first-time browsers only get a dismissible hint.
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [showGuideHint, setShowGuideHint] = useState(() => shouldShowOnboardingHint());
+  const guideSourceRef = useRef<GuideSource>('header');
+  const dismissGuideHint = () => {
+    if (!showGuideHint) return;
+    setShowGuideHint(false);
+    try { markOnboardingHintDismissed(window.localStorage); } catch { /* optional hint */ }
+  };
+  const focusGuideEntry = (source: GuideSource) => {
+    const selectors = source === 'menu'
+      ? ['[aria-label="모바일 메뉴 열기"]', '[aria-label="시작 가이드 열기"]']
+      : ['[aria-label="시작 가이드 열기"]', '[aria-label="모바일 메뉴 열기"]'];
+    requestAnimationFrame(() => selectors.map(selector => document.querySelector<HTMLElement>(selector))
+      .find(element => element && element.getClientRects().length > 0)?.focus({ preventScroll: true }));
+  };
+  const openGuide = (source: GuideSource) => {
+    guideSourceRef.current = source;
+    dismissGuideHint();
+    setIsGuideOpen(true);
+  };
   const closeGuide = () => {
-    // Passing the storage keeps a blocked-storage failure silent: the guide is optional.
-    try { markOnboardingDismissed(window.localStorage); } catch { /* storage unavailable */ }
     setIsGuideOpen(false);
-    // Opened from the mobile menu, the trigger item is removed with the menu (possibly
-    // still mid-exit), so always return to the persistent menu button. Otherwise only
-    // step in when focus fell to <body> (e.g. the first-visit guide had no trigger).
-    const fromMenu = guideOpenedFromMenuRef.current;
-    guideOpenedFromMenuRef.current = false;
-    requestAnimationFrame(() => {
-      if (fromMenu) {
-        document.querySelector<HTMLElement>('[aria-label="모바일 메뉴 열기"]')?.focus({ preventScroll: true });
-        return;
-      }
-      const active = document.activeElement;
-      if (active && active !== document.body) return;
-      const fallback = ['[aria-label="시작 가이드 열기"]', '[aria-label="모바일 메뉴 열기"]']
-        .map((selector) => document.querySelector<HTMLElement>(selector))
-        .find((element) => element && element.getClientRects().length > 0);
-      fallback?.focus({ preventScroll: true });
-    });
+    focusGuideEntry(guideSourceRef.current);
   };
   useEffect(() => {
     const onError = () => setStorageError(true);
@@ -5520,13 +5556,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const stopDragging = () => {
+    const stopDragging = (event: DragEvent) => {
       setIsAssetDragging(false);
       if (!quickDropAcceptedRef.current) {
         setIsPanelOpen(false);
         setIsPanelDropMode(false);
       }
-      quickDropAcceptedRef.current = false;
+      // One drag ends with `drop` and then `dragend`. Clearing the flag on `drop` made the
+      // following `dragend` collapse the dock right after a successful drop (it popped back
+      // only after the save dialog), so keep it until the drag has fully ended.
+      if (event.type === "dragend") quickDropAcceptedRef.current = false;
     };
     window.addEventListener("dragend", stopDragging);
     window.addEventListener("drop", stopDragging);
@@ -5661,7 +5700,9 @@ export default function App() {
         setActiveNav={setActiveNav}
         theme={theme}
         onThemeChange={handleThemeChange}
-        onOpenGuide={(source) => { guideOpenedFromMenuRef.current = source === 'menu'; setIsGuideOpen(true); }}
+        onOpenGuide={openGuide}
+        showGuideHint={currentPage === 'home' && showGuideHint && !isGuideOpen}
+        onDismissGuideHint={(source) => { dismissGuideHint(); focusGuideEntry(source); }}
       />
       {isGuideOpen && <OnboardingGuide onClose={closeGuide} />}
       
