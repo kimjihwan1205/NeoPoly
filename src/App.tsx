@@ -936,6 +936,30 @@ function FirstVisitGuideHint({ position, onOpen, onDismiss }: {
   );
 }
 
+function MobileHeaderDrawer({ id, label, title, side, onClose, children }: {
+  id: string;
+  label: string;
+  title: string;
+  side: 'left' | 'right';
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <ModalLayer id={id} aria-label={label} onClose={onClose} className="np-mobile-drawer lg:hidden">
+      <div className="np-mobile-drawer-backdrop" aria-hidden="true" onClick={onClose} />
+      <div className={`np-mobile-drawer-panel np-mobile-drawer-panel--${side} safe-area-bottom custom-scrollbar`}>
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-border-primary/70 pb-2">
+          <h2 className="px-2 text-[20px] font-semibold text-text-primary">{title}</h2>
+          <button type="button" aria-label={`${title} 닫기`} onClick={onClose} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors hover:bg-surface-primary/50 hover:text-text-primary">
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </ModalLayer>
+  );
+}
+
 function Header({
   onNavigate,
   currentPage,
@@ -972,15 +996,18 @@ function Header({
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isDesktopHeader, setIsDesktopHeader] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
-    if (!isMobileMenuOpen) return;
     const desktop = window.matchMedia('(min-width: 1024px)');
-    const closeAtDesktop = () => { if (desktop.matches) setIsMobileMenuOpen(false); };
-    desktop.addEventListener('change', closeAtDesktop);
-    closeAtDesktop();
-    return () => desktop.removeEventListener('change', closeAtDesktop);
-  }, [isMobileMenuOpen]);
-  
+    const syncHeaderSize = () => {
+      setIsDesktopHeader(desktop.matches);
+      setIsMobileMenuOpen(false);
+      setIsProfileMenuOpen(false);
+    };
+    desktop.addEventListener('change', syncHeaderSize);
+    return () => desktop.removeEventListener('change', syncHeaderSize);
+  }, []);
+
   const [cartItems, setCartItems] = useState<PrototypePurchaseItem[]>(() => safeReadPurchaseItems(PURCHASE_CART_KEY));
   const [checkoutItems, setCheckoutItems] = useState<PrototypePurchaseItem[] | null>(null);
   const [completeItems, setCompleteItems] = useState<PrototypePurchaseItem[] | null>(null);
@@ -1098,7 +1125,8 @@ function Header({
       if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
         setIsNotifOpen(false);
       }
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+      const inProfileDrawer = event.target instanceof Element && event.target.closest('#np-mobile-profile');
+      if (profileRef.current && !profileRef.current.contains(event.target as Node) && !inProfileDrawer) {
         setIsProfileMenuOpen(false);
       }
     }
@@ -1249,6 +1277,101 @@ function Header({
     setIsNotifOpen(false);
     setIsProfileMenuOpen(false);
   };
+
+  const profileMenuContent = (
+    <>
+        {/* Header: User Info */}
+        <div className="flex items-center gap-3 px-2 py-4 lg:p-4 border-b border-[#2A2E36]/50">
+          <img referrerPolicy="no-referrer" src={profile.avatar} alt="Profile" className="w-[42px] h-[42px] shrink-0 rounded-full border border-border-soft object-cover" />
+          <div className="flex min-w-0 flex-col">
+            <div className="flex items-center gap-2">
+              <span className="text-[15px] font-medium text-text-primary tracking-tight">{profile.nickname}</span>
+              <span className="text-[14px] bg-brand-primary/20 text-brand-primary border border-brand-primary/30 px-1.5 py-[1px] rounded uppercase font-medium tracking-wider">PRO</span>
+            </div>
+            <span className="break-words text-[14px] text-text-secondary">{profile.email}</span>
+          </div>
+        </div>
+
+        {/* AI Studio Credit Box */}
+        <div className="mx-0 mt-4 p-3.5 lg:mx-4 bg-surface-primary/60 border border-border-soft/60 rounded-[8px]">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 lg:flex-nowrap">
+            <span className="text-[14px] text-text-secondary flex items-center gap-1.5 font-medium tracking-tight">
+              <Sparkles className="w-4 h-4 text-brand-primary" /> AI Studio 크레딧
+            </span>
+            <span className="text-[14px] text-brand-primary font-sans font-medium tracking-tight">320 / 500 CC</span>
+          </div>
+          <div className="h-1.5 bg-white/5 rounded-full overflow-hidden w-full mt-2.5">
+            <div className="h-full bg-brand-primary w-[64%] shadow-[0_0_8px_rgba(224,161,46,0.6)]"></div>
+          </div>
+        </div>
+
+        <div className="mx-0 mt-3 flex gap-2 lg:mx-4 items-center justify-between rounded-[8px] border border-border-soft/60 bg-surface-primary/45 px-3.5 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-text-secondary">
+              {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </div>
+            <div className="flex min-w-0 flex-col">
+              <span className="text-[14px] font-medium tracking-tight text-text-primary">화면 모드</span>
+              <span className="text-[12px] leading-[18px] text-text-tertiary">
+                {theme === 'dark' ? '다크 모드' : '라이트 모드'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={theme === 'light'}
+            aria-label={`현재 ${theme === 'dark' ? '다크 모드' : '라이트 모드'}, 화면 모드 전환`}
+            onClick={handleEclipseThemeToggle}
+            disabled={isThemeTogglePrimed}
+            data-mode={theme}
+            className={`np-eclipse-toggle shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/60 ${
+              isThemeTogglePrimed ? 'is-priming' : ''
+            }`}
+          >
+            <span aria-hidden="true" className="np-eclipse-orbit" />
+            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-one" />
+            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-two" />
+            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-three" />
+            <span aria-hidden="true" className="np-eclipse-orb" />
+          </button>
+        </div>
+
+        {/* Menu Items */}
+        <div className="flex flex-col mt-3 px-2">
+          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('uploads'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <Upload className="w-[20px] h-[20px]" /> 콘텐츠 관리
+          </button>
+          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('projects'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <Folder className="w-[20px] h-[20px]" /> 내 프로젝트
+          </button>
+          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('board'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <LayoutGrid className="w-[20px] h-[20px]" /> 보드
+          </button>
+          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('favorites'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <Heart className="w-[20px] h-[20px]" /> 찜한 작품
+          </button>
+          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('purchases'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <ShoppingBag className="w-[20px] h-[20px]" /> 구매한 에셋
+          </button>
+          <button
+            onClick={() => {
+              setIsProfileMenuOpen(false);
+              if(onNavigate) onNavigate('settings');
+            }}
+            className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight"
+          >
+            <Settings className="w-[20px] h-[20px]" /> 계정 설정
+          </button>
+        </div>
+        {/* Footer */}
+        <div className="border-t border-[#2A2E36]/50 mt-2 p-1.5 px-2">
+          <button className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-[#9A9DA3] hover:bg-red-500/10 hover:text-[#E46B6B] transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
+            <LogOut className="w-[20px] h-[20px]" /> 로그아웃
+          </button>
+        </div>
+    </>
+  );
 
   return (
     <>
@@ -1778,6 +1901,8 @@ function Header({
     type="button"
     aria-label="프로필 메뉴 열기"
     aria-expanded={isProfileMenuOpen}
+    aria-haspopup={isDesktopHeader ? undefined : 'dialog'}
+    aria-controls={isProfileMenuOpen && !isDesktopHeader ? 'np-mobile-profile' : undefined}
     onClick={toggleProfileMenu}
     className="h-9 w-9 rounded-full bg-surface-secondary border border-border-soft cursor-pointer overflow-hidden hover:border-brand-primary transition-colors sm:h-10 sm:w-10 lg:h-8 lg:w-8"
   >
@@ -1785,115 +1910,16 @@ function Header({
   </button>
 
   <AnimatePresence>
-    {isProfileMenuOpen && (
-      <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.16, ease: "easeOut" }}
-        onMouseDown={() => setIsProfileMenuOpen(false)}
-        className="fixed inset-x-0 bottom-0 top-[60px] z-[230] bg-black/45 backdrop-blur-[2px] lg:hidden"
-      />
+    {isProfileMenuOpen && isDesktopHeader && (
       <motion.div
         initial={{ opacity: 0, y: -18 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -14 }}
         transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-        className="np-header-popover np-profile-popover safe-area-bottom fixed inset-x-0 top-[60px] z-[240] flex max-h-[calc(100dvh-60px)] flex-col overflow-y-auto border-b border-[#242831] bg-[#0B0D10]/98 px-4 pb-2 shadow-[0_18px_45px_rgba(0,0,0,0.72)] backdrop-blur-xl font-sans custom-scrollbar lg:absolute lg:inset-auto lg:top-full lg:right-0 lg:mt-3.5 lg:max-h-[calc(100dvh-96px)] lg:w-[300px] lg:rounded-[12px] lg:border lg:border-[#2A2E36]/80 lg:bg-[#0E1011] lg:px-0 lg:pb-1 lg:shadow-[0_25px_60px_rgba(0,0,0,0.95)] lg:backdrop-blur-3xl"
+        className="np-header-popover np-profile-popover safe-area-bottom absolute right-0 top-full z-[240] mt-3.5 flex max-h-[calc(100dvh-96px)] w-[300px] flex-col overflow-y-auto rounded-[12px] border border-[#2A2E36]/80 bg-[#0E1011] px-0 pb-1 font-sans shadow-[0_25px_60px_rgba(0,0,0,0.95)] backdrop-blur-3xl custom-scrollbar"
       >
-        {/* Header: User Info */}
-        <div className="flex items-center gap-3 p-4 border-b border-[#2A2E36]/50">
-          <img referrerPolicy="no-referrer" src={profile.avatar} alt="Profile" className="w-[42px] h-[42px] rounded-full border border-border-soft object-cover" />
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="text-[15px] font-medium text-text-primary tracking-tight">{profile.nickname}</span>
-              <span className="text-[14px] bg-brand-primary/20 text-brand-primary border border-brand-primary/30 px-1.5 py-[1px] rounded uppercase font-medium tracking-wider">PRO</span>
-            </div>
-            <span className="text-[14px] text-text-secondary">{profile.email}</span>
-          </div>
-        </div>
-
-        {/* AI Studio Credit Box */}
-        <div className="mx-4 mt-4 p-3.5 bg-surface-primary/60 border border-border-soft/60 rounded-[8px]">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[14px] text-text-secondary flex items-center gap-1.5 font-medium tracking-tight">
-              <Sparkles className="w-4 h-4 text-brand-primary" /> AI Studio 크레딧
-            </span>
-            <span className="text-[14px] text-brand-primary font-sans font-medium tracking-tight">320 / 500 CC</span>
-          </div>
-          <div className="h-1.5 bg-white/5 rounded-full overflow-hidden w-full mt-2.5">
-            <div className="h-full bg-brand-primary w-[64%] shadow-[0_0_8px_rgba(224,161,46,0.6)]"></div>
-          </div>
-        </div>
-
-        <div className="mx-4 mt-3 flex items-center justify-between rounded-[8px] border border-border-soft/60 bg-surface-primary/45 px-3.5 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-text-secondary">
-              {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            </div>
-            <div className="flex min-w-0 flex-col">
-              <span className="text-[14px] font-medium tracking-tight text-text-primary">화면 모드</span>
-              <span className="text-[12px] leading-[18px] text-text-tertiary">
-                {theme === 'dark' ? '다크 모드' : '라이트 모드'}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={theme === 'light'}
-            aria-label={`현재 ${theme === 'dark' ? '다크 모드' : '라이트 모드'}, 화면 모드 전환`}
-            onClick={handleEclipseThemeToggle}
-            disabled={isThemeTogglePrimed}
-            data-mode={theme}
-            className={`np-eclipse-toggle shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/60 ${
-              isThemeTogglePrimed ? 'is-priming' : ''
-            }`}
-          >
-            <span aria-hidden="true" className="np-eclipse-orbit" />
-            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-one" />
-            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-two" />
-            <span aria-hidden="true" className="np-eclipse-sparkle np-eclipse-sparkle-three" />
-            <span aria-hidden="true" className="np-eclipse-orb" />
-          </button>
-        </div>
-
-        {/* Menu Items */}
-        <div className="flex flex-col mt-3 px-2">
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('uploads'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Upload className="w-[20px] h-[20px]" /> 콘텐츠 관리
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('projects'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Folder className="w-[20px] h-[20px]" /> 내 프로젝트
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('board'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <LayoutGrid className="w-[20px] h-[20px]" /> 보드
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('favorites'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Heart className="w-[20px] h-[20px]" /> 찜한 작품
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('purchases'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <ShoppingBag className="w-[20px] h-[20px]" /> 구매한 에셋
-          </button>
-          <button 
-            onClick={() => {
-              setIsProfileMenuOpen(false);
-              if(onNavigate) onNavigate('settings');
-            }}
-            className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight"
-          >
-            <Settings className="w-[20px] h-[20px]" /> 계정 설정
-          </button>
-        </div>
-        {/* Footer */}
-        <div className="border-t border-[#2A2E36]/50 mt-2 p-1.5 px-2">
-          <button className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-[#9A9DA3] hover:bg-red-500/10 hover:text-[#E46B6B] transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <LogOut className="w-[20px] h-[20px]" /> 로그아웃
-          </button>
-        </div>
+        {profileMenuContent}
       </motion.div>
-      </>
     )}
   </AnimatePresence>
 </div>
@@ -1901,16 +1927,13 @@ function Header({
       </div>
     </header>
 
+      {isProfileMenuOpen && !isDesktopHeader && (
+        <MobileHeaderDrawer id="np-mobile-profile" label="모바일 프로필" title="프로필" side="right" onClose={() => setIsProfileMenuOpen(false)}>
+          {profileMenuContent}
+        </MobileHeaderDrawer>
+      )}
       {isMobileMenuOpen && (
-        <ModalLayer id="np-mobile-navigation" aria-label="모바일 메뉴" onClose={() => setIsMobileMenuOpen(false)} className="np-mobile-drawer lg:hidden">
-          <div className="np-mobile-drawer-backdrop" aria-hidden="true" onClick={() => setIsMobileMenuOpen(false)} />
-          <div className="np-mobile-drawer-panel safe-area-bottom custom-scrollbar">
-            <div className="mb-4 flex items-center justify-between gap-3 border-b border-border-primary/70 pb-2">
-              <h2 className="px-2 text-[20px] font-semibold text-text-primary">메뉴</h2>
-              <button type="button" aria-label="메뉴 닫기" onClick={() => setIsMobileMenuOpen(false)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors hover:bg-surface-primary/50 hover:text-text-primary">
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
+        <MobileHeaderDrawer id="np-mobile-navigation" label="모바일 메뉴" title="메뉴" side="left" onClose={() => setIsMobileMenuOpen(false)}>
             <nav aria-label="주요 메뉴">
               <div className="mb-4">
                 <label className="flex items-center gap-2 rounded-lg border border-border-primary bg-surface-primary px-3">
@@ -1939,8 +1962,7 @@ function Header({
                 ))}
               </div>
             </nav>
-          </div>
-        </ModalLayer>
+        </MobileHeaderDrawer>
       )}
       <AnimatePresence>
         {checkoutItems && (
