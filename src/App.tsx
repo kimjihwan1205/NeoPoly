@@ -972,6 +972,14 @@ function Header({
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const closeAtDesktop = () => { if (desktop.matches) setIsMobileMenuOpen(false); };
+    desktop.addEventListener('change', closeAtDesktop);
+    closeAtDesktop();
+    return () => desktop.removeEventListener('change', closeAtDesktop);
+  }, [isMobileMenuOpen]);
   
   const [cartItems, setCartItems] = useState<PrototypePurchaseItem[]>(() => safeReadPurchaseItems(PURCHASE_CART_KEY));
   const [checkoutItems, setCheckoutItems] = useState<PrototypePurchaseItem[] | null>(null);
@@ -1259,6 +1267,8 @@ function Header({
           className="flex h-11 w-11 items-center justify-center rounded-lg border border-transparent bg-transparent text-text-secondary transition hover:bg-white/5 hover:text-text-primary lg:hidden"
           aria-label={isMobileMenuOpen ? "모바일 메뉴 닫기" : "모바일 메뉴 열기"}
           aria-expanded={isMobileMenuOpen}
+          aria-haspopup="dialog"
+          aria-controls={isMobileMenuOpen ? 'np-mobile-navigation' : undefined}
         >
           {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
@@ -1891,26 +1901,18 @@ function Header({
       </div>
     </header>
 
-      <AnimatePresence>
-        {isMobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
-            onMouseDown={() => setIsMobileMenuOpen(false)}
-            className="fixed inset-x-0 bottom-0 top-[60px] z-[240] bg-black/45 backdrop-blur-[2px] lg:hidden"
-          >
-            <motion.nav
-              initial={{ opacity: 0, y: -18 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -14 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              onMouseDown={(event) => event.stopPropagation()}
-              className="safe-area-bottom max-h-[calc(100dvh-60px)] overflow-y-auto border-b border-border-primary bg-surface-primary/98 px-4 pb-4 pt-5 shadow-[0_18px_45px_rgba(0,0,0,0.32)] backdrop-blur-xl custom-scrollbar"
-              aria-label="모바일 메뉴"
-            >
-              <div className="mx-auto mb-4 max-w-[720px]">
+      {isMobileMenuOpen && (
+        <ModalLayer id="np-mobile-navigation" aria-label="모바일 메뉴" onClose={() => setIsMobileMenuOpen(false)} className="np-mobile-drawer lg:hidden">
+          <div className="np-mobile-drawer-backdrop" aria-hidden="true" onClick={() => setIsMobileMenuOpen(false)} />
+          <div className="np-mobile-drawer-panel safe-area-bottom custom-scrollbar">
+            <div className="mb-4 flex items-center justify-between gap-3 border-b border-border-primary/70 pb-2">
+              <h2 className="px-2 text-[20px] font-semibold text-text-primary">메뉴</h2>
+              <button type="button" aria-label="메뉴 닫기" onClick={() => setIsMobileMenuOpen(false)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors hover:bg-surface-primary/50 hover:text-text-primary">
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <nav aria-label="주요 메뉴">
+              <div className="mb-4">
                 <label className="flex items-center gap-2 rounded-lg border border-border-primary bg-surface-primary px-3">
                   <Search className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
                   <input aria-label="작품 검색" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder="작품 이름 검색" className="h-11 min-w-0 flex-1 bg-transparent text-[14px] text-text-primary outline-none" />
@@ -1919,13 +1921,14 @@ function Header({
                   {filteredAssets.length ? filteredAssets.slice(0, 8).map((asset) => <button key={asset.id} onClick={() => { onOpenProduct(asset.id); setIsMobileMenuOpen(false); }} className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-[14px] text-text-primary hover:bg-surface-secondary"><img src={asset.image} alt="" className="h-9 w-12 rounded object-cover" />{asset.title}</button>) : <p className="p-3 text-[14px] text-text-secondary" role="status">일치하는 작품이 없습니다.</p>}
                 </div>}
               </div>
-              <div className="mx-auto flex max-w-[720px] flex-col gap-1 md:flex-row md:items-center md:justify-center md:gap-9">
+              <div className="flex flex-col gap-1">
                 {mobileNavItems.map(({ label, isActive, action, compactOnly }) => (
                   <button
                     key={label}
                     type="button"
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => handleMobileNav(action)}
-                    className={`${compactOnly ? 'sm:hidden ' : ''}group flex h-12 w-full items-center justify-start rounded-md bg-transparent px-3 text-left text-[17px] transition-colors md:h-11 md:w-auto md:px-0 md:hover:bg-transparent ${
+                    className={`${compactOnly ? 'sm:hidden ' : ''}group flex h-12 w-full items-center justify-start rounded-md bg-transparent px-3 text-left text-[17px] transition-colors ${
                       isActive
                         ? "font-semibold text-brand-primary"
                         : "font-medium text-text-secondary hover:bg-white/[0.04] hover:text-text-primary"
@@ -1935,10 +1938,10 @@ function Header({
                   </button>
                 ))}
               </div>
-            </motion.nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </nav>
+          </div>
+        </ModalLayer>
+      )}
       <AnimatePresence>
         {checkoutItems && (
           <CheckoutDialog
