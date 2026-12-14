@@ -28,6 +28,8 @@ import { useStoredIdSet, useStoredState } from "../localStore";
 interface NotesPageProps {
   onNavigate: (page: string) => void;
   isPopup?: boolean;
+  /** 바깥에서 이미 좌우 여백을 준 경우(보드) 모바일에서 여백을 겹쳐 주지 않는다. */
+  flushOnMobile?: boolean;
   hideSidebar?: boolean;
   showMobileFilters?: boolean;
   hideDetailPanel?: boolean;
@@ -305,6 +307,7 @@ function loadTrashIds() {
 export default function NotesPage({
   onNavigate,
   isPopup,
+  flushOnMobile = false,
   hideSidebar = false,
   showMobileFilters = !isPopup,
   hideDetailPanel = false,
@@ -652,7 +655,7 @@ export default function NotesPage({
       <main
         className={`relative flex-1 bg-bg-dark ${
           isPopup
-            ? "flex min-h-0 flex-col overflow-hidden px-6 pt-4 pb-6"
+            ? `flex min-h-0 flex-col overflow-hidden pb-6 ${flushOnMobile ? "px-0 pt-1 sm:px-6 sm:pt-4" : "px-6 pt-4"}`
             : "overflow-y-auto px-4 py-6 sm:px-6 2xl:px-8 min-[2200px]:px-10"
         }`}
       >
@@ -813,7 +816,7 @@ export default function NotesPage({
             <div
               ref={isPopup ? popupScrollRef : undefined}
               onScroll={isPopup ? handlePopupScroll : undefined}
-              className={isPopup ? "h-full overflow-y-auto pr-1 pb-6" : ""}
+              className={isPopup ? "h-full overflow-y-auto pb-6 sm:pr-1" : ""}
             >
               {visibleAIGroups.length > 0 && (
                 <section className="mb-8">

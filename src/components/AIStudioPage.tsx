@@ -185,14 +185,14 @@ export default function AIStudioPage({
                   <img
                     referrerPolicy="no-referrer"
                     src={card.image}
-                    className="np-studio-workflow-image np-studio-workflow-image-dark absolute right-[-5%] top-1/2 h-[120%] w-[75%] -translate-y-1/2 object-contain object-right transition duration-700 group-hover:scale-[1.01]"
+                    className="np-studio-workflow-image np-studio-workflow-image-dark absolute right-[-5%] top-1/2 h-[120%] w-[75%] -translate-y-1/2 object-contain object-right max-sm:right-[-10%] max-sm:w-[62%] max-sm:opacity-80 transition duration-700 group-hover:scale-[1.01]"
                     alt={card.title}
                   />
                   {card.lightImage && (
                     <img
                       referrerPolicy="no-referrer"
                       src={card.lightImage}
-                      className="np-studio-workflow-image np-studio-workflow-image-light absolute right-[-5%] top-1/2 hidden h-[120%] w-[75%] -translate-y-1/2 object-contain object-right transition duration-700 group-hover:scale-[1.01]"
+                      className="np-studio-workflow-image np-studio-workflow-image-light absolute right-[-5%] top-1/2 hidden h-[120%] w-[75%] -translate-y-1/2 object-contain object-right max-sm:right-[-10%] max-sm:w-[62%] max-sm:opacity-80 transition duration-700 group-hover:scale-[1.01]"
                       alt={card.title}
                     />
                   )}
@@ -209,7 +209,7 @@ export default function AIStudioPage({
                           </span>
                         )}
                       </h2>
-                      <p className="np-studio-workflow-copy max-w-[240px] text-[14px] leading-relaxed text-neutral-300 sm:max-w-[260px] sm:text-[16px]">
+                      <p className="np-studio-workflow-copy max-w-[190px] text-[14px] leading-relaxed text-neutral-300 sm:max-w-[260px] sm:text-[16px]">
                         {card.subtitle}
                       </p>
                     </div>

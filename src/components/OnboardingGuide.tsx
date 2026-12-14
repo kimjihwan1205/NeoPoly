@@ -197,7 +197,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-3 sm:px-6 sm:pb-6 sm:pt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-3 max-sm:portrait:flex max-sm:portrait:flex-col sm:px-6 sm:pb-6 sm:pt-4">
           {/* Chapter progress sits at the top of the content, not in the header. */}
           <ol className="grid grid-cols-5 gap-1.5 sm:gap-3" aria-label="가이드 단계">
             {ONBOARDING_CHAPTERS.map((item, index) => {
@@ -225,9 +225,9 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
             })}
           </ol>
 
-          <div className="np-onboarding-grid mt-4 grid gap-5 sm:mt-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:gap-7">
+          <div className="np-onboarding-grid mt-4 grid gap-5 max-sm:portrait:flex max-sm:portrait:min-h-0 max-sm:portrait:flex-1 max-sm:portrait:flex-col sm:mt-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:gap-7">
             {/* Explanation */}
-            <section className="np-onboarding-text order-2 flex min-w-0 flex-col lg:order-1" aria-labelledby={`${titleId}-chapter`}>
+            <section className="np-onboarding-text order-2 flex min-w-0 flex-col max-sm:portrait:min-h-0 max-sm:portrait:flex-1 lg:order-1" aria-labelledby={`${titleId}-chapter`}>
               <p className="np-onboarding-accent text-[12px] font-semibold uppercase leading-[18px] tracking-[0.06em]">
                 {String(chapterIndex + 1).padStart(2, "0")} · {chapter.eyebrow}
               </p>
@@ -248,7 +248,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                 )}
               </div>
 
-              <ol ref={listRef} className="np-onboarding-actions relative mt-2 max-h-[148px] overflow-y-auto pr-1 lg:max-h-[232px]" aria-label={`${chapter.label} 동작 순서`}>
+              <ol ref={listRef} className="np-onboarding-actions relative mt-2 max-h-[148px] overflow-y-auto pr-1 max-sm:portrait:max-h-none max-sm:portrait:min-h-[148px] max-sm:portrait:flex-[0_1_auto] lg:max-h-[232px]" aria-label={`${chapter.label} 동작 순서`}>
                 {chapter.actions.map((action, index) => {
                   const state = playState === "done" || index < actionIndex ? "done" : index === actionIndex ? "current" : "next";
                   return (

@@ -36,6 +36,8 @@ interface ReferencePageProps {
   toggleFavorite: (id: number) => void;
   onNavigate: (page: string) => void;
   isPopup?: boolean;
+  /** 바깥에서 이미 좌우 여백을 준 경우(보드) 모바일에서 여백을 겹쳐 주지 않는다. */
+  flushOnMobile?: boolean;
   hideSidebar?: boolean;
   showMobileFilters?: boolean;
   boardCategory?: string;
@@ -266,6 +268,7 @@ export default function ReferencePage({
   toggleFavorite = () => {},
   onNavigate = () => {},
   isPopup = false,
+  flushOnMobile = false,
   hideSidebar = false,
   showMobileFilters = !isPopup,
   boardCategory,
@@ -590,7 +593,7 @@ export default function ReferencePage({
       <main
         className={`min-w-0 flex-1 ${
           isPopup
-            ? "flex h-full min-h-0 flex-col overflow-hidden px-6 pt-4 pb-6"
+            ? `flex h-full min-h-0 flex-col overflow-hidden pb-6 ${flushOnMobile ? "px-0 pt-1 sm:px-6 sm:pt-4" : "px-6 pt-4"}`
             : "px-4 py-6 overscroll-y-auto sm:px-6 2xl:px-8 min-[2200px]:px-10"
         }`}
       >
@@ -778,7 +781,7 @@ export default function ReferencePage({
           </>
         )}
 
-        <div className={isPopup ? "min-h-0 flex-1 overflow-y-auto pr-1 pb-28" : ""}>
+        <div className={isPopup ? "min-h-0 flex-1 overflow-y-auto pb-28 sm:pr-1" : ""}>
           {activeCategory === "favorites" && (
             <SectionHeader
             icon={<Star className="h-5 w-5 fill-brand-primary text-brand-primary" />}

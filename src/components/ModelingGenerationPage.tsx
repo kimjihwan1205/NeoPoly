@@ -329,6 +329,10 @@ function ThreeModelPreview({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = activeStep === "texture" ? 0.92 : 0.88;
+    // setSize(..., false)는 CSS 크기를 정하지 않으므로, 고해상도 화면에서 캔버스가 배율만큼 커지지 않게 고정한다.
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
     mount.appendChild(renderer.domElement);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);

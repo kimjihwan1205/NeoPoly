@@ -426,7 +426,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
       <main className="np-page-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-[#0A0B0D] custom-scrollbar">
         <nav
           aria-label="콘텐츠 관리 메뉴"
-          className="sticky top-0 z-20 grid shrink-0 grid-cols-3 gap-1.5 border-b border-border-soft bg-bg-dark/95 p-2 backdrop-blur-lg lg:hidden"
+          className="sticky top-0 z-20 grid shrink-0 grid-cols-3 gap-2 border-b border-border-soft bg-bg-dark/95 px-3 py-2 backdrop-blur-lg min-[380px]:px-4 sm:px-6 lg:hidden"
         >
           <button
             type="button"

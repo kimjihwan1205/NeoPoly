@@ -1736,7 +1736,7 @@ function Header({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 15 }}
                     transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="np-header-popover absolute top-full right-0 mt-3.5 w-80 md:w-96 max-lg:fixed max-lg:inset-x-3 max-lg:top-[60px] max-lg:mt-2 max-lg:w-auto max-h-[calc(100dvh-90px)] overflow-y-auto bg-[#0E1011]/98 border border-border-primary rounded-[12px] p-4.5 shadow-[0_25px_60px_rgba(0,0,0,0.98)] backdrop-blur-2xl z-50 flex flex-col gap-4 text-left"
+                    className="np-header-popover absolute top-full right-0 mt-3.5 w-80 md:w-96 max-lg:fixed max-lg:inset-x-3 max-lg:top-[60px] max-lg:mt-2 max-lg:w-auto max-h-[calc(100dvh-90px)] overflow-y-auto bg-[#0E1011]/98 max-lg:bg-[#0E1011] border border-border-primary rounded-[12px] p-4.5 shadow-[0_25px_60px_rgba(0,0,0,0.98)] backdrop-blur-2xl z-50 flex flex-col gap-4 text-left"
                   >
                     <div className="flex items-center justify-between border-b border-border-primary pb-3">
                       <span className="text-[15px] font-medium text-text-primary font-sans flex items-center gap-2">
@@ -1817,7 +1817,7 @@ function Header({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 15 }}
                     transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="np-header-popover np-notification-popover absolute top-full right-0 mt-3.5 w-[340px] md:w-[420px] max-lg:fixed max-lg:inset-x-3 max-lg:top-[60px] max-lg:mt-2 max-lg:w-auto max-h-[calc(100dvh-90px)] overflow-y-auto bg-[#0E1011]/98 border border-border-primary rounded-[12px] p-5 shadow-[0_25px_60px_rgba(0,0,0,0.98)] backdrop-blur-2xl z-50 flex flex-col gap-4 text-left"
+                    className="np-header-popover np-notification-popover absolute top-full right-0 mt-3.5 w-[340px] md:w-[420px] max-lg:fixed max-lg:inset-x-3 max-lg:top-[60px] max-lg:mt-2 max-lg:w-auto max-h-[calc(100dvh-90px)] overflow-y-auto bg-[#0E1011]/98 max-lg:bg-[#0E1011] border border-border-primary rounded-[12px] p-5 shadow-[0_25px_60px_rgba(0,0,0,0.98)] backdrop-blur-2xl z-50 flex flex-col gap-4 text-left"
                   >
                     <div className="flex items-center justify-between border-b border-border-primary pb-3.5">
                       <span className="text-[15px] font-medium text-text-primary font-sans flex items-center gap-2 tracking-tight">
@@ -3900,7 +3900,7 @@ function BoardPage({
             </div>
           ) : (
           <div className="grid h-[calc(100%_-_60px)] min-h-0 grid-cols-1 gap-4 overflow-y-auto lg:h-full xl:grid-cols-[minmax(0,3fr)_minmax(280px,1fr)] xl:overflow-hidden">
-            <div className="flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-[#20232A] bg-[#090A0C] xl:min-h-0">
+            <div className="flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-xl border border-[#20232A] bg-[#090A0C] max-sm:h-[52dvh] max-sm:min-h-[360px] xl:min-h-0">
               <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#1C1E24] px-4 sm:h-16 sm:px-5">
                 <h2 className="text-[16px] font-semibold text-white">노트</h2>
                 <span className="text-[12px] font-medium text-text-tertiary">{liveNotes.length}개</span>
@@ -3916,6 +3916,7 @@ function BoardPage({
           <NotesPage
             onNavigate={onNavigate}
             isPopup
+            flushOnMobile
             hideSidebar
             hideDetailPanel
             showMobileFilters
@@ -3943,6 +3944,7 @@ function BoardPage({
             toggleFavorite={toggleFavorite}
             onNavigate={onNavigate}
             isPopup
+            flushOnMobile
             hideSidebar
             boardCategory={boardReferenceCategory}
             showMobileFilters
@@ -5048,7 +5050,7 @@ function DiscoverSection({
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mt-8 pt-5 border-t border-border-soft/20">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mt-8 pt-5 border-t border-border-soft/20 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:mt-6 max-md:gap-3 max-md:bg-[#0B0D10] max-md:px-4 max-md:pb-1 max-md:pt-4">
               <div className="text-[14px] text-text-tertiary select-none flex items-center gap-1.5 pl-1 font-sans sm:translate-y-[2px]">
                 <span className="w-1.5 h-1.5 rounded-full bg-brand-primary" />
                 선택하지 않은 영역은 전체로 분류됩니다.
@@ -5726,7 +5728,7 @@ export default function App() {
         theme={theme}
         onThemeChange={handleThemeChange}
         onOpenGuide={openGuide}
-        showGuideHint={currentPage === 'home' && showGuideHint && !isGuideOpen}
+        showGuideHint={currentPage === 'home' && showGuideHint && !isGuideOpen && !isPanelOpen}
         onDismissGuideHint={(source) => { dismissGuideHint(); focusGuideEntry(source); }}
       />
       {isGuideOpen && <OnboardingGuide onClose={closeGuide} />}
@@ -6052,7 +6054,7 @@ export default function App() {
 
       {/* Premium Multi-Column Footer (Custom designed in Neo-Poly aesthetic matching reference screenshot) */}
       {currentPage !== 'settings' && currentPage !== 'board' && currentPage !== 'projects' && currentPage !== 'note-editor' && currentPage !== 'uploads' && currentPage !== 'full_workflow' && currentPage !== 'full_workflow_chat' && currentPage !== 'studio' && currentPage !== 'turnaround' && currentPage !== 'modeling_generation' && (
-        <footer className="bg-[#08080a] border-t border-border-soft/60 pt-16 pb-12 px-4 sm:px-6 2xl:px-8 min-[2200px]:px-10">
+        <footer className="bg-[#08080a] border-t border-border-soft/60 pt-16 pb-24 px-4 sm:px-6 md:pb-12 2xl:px-8 min-[2200px]:px-10">
           <div className="max-w-[2560px] mx-auto">
             {/* Main Footer columns */}
             <div className="grid grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-6 pb-12 border-b border-border-soft/30">
@@ -6146,10 +6148,10 @@ export default function App() {
               <span className="w-1 h-1 rounded-full bg-brand-primary/40" />
               <span>PRODUCTION PIPELINE v0.8.4</span>
             </div>
-            <div className="flex gap-8 font-sans">
+            <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 text-center font-sans md:flex-nowrap md:gap-8">
               <span className="hover:text-text-primary cursor-pointer transition-colors">CONTACT</span>
               <span className="hover:text-text-primary cursor-pointer transition-colors">TERMS OF USE</span>
-              <span>© 2026 NEOPOLY CORP. ALL RIGHTS RESERVED.</span>
+              <span className="max-md:basis-full">© 2026 NEOPOLY CORP. ALL RIGHTS RESERVED.</span>
             </div>
           </div>
         </div>
