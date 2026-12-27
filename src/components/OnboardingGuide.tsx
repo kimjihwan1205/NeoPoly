@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Info, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Pause, Play, RotateCcw, X } from "lucide-react";
 import ModalLayer from "./ModalLayer";
 import { ONBOARDING_CHAPTERS, activeActionIndex, guideLengthLabel } from "../onboarding";
 
@@ -25,13 +25,13 @@ const prefersReducedMotion = () => {
 };
 
 /**
- * First-visit guide: explanation on the left, a short clip of the real screens
- * on the right. Each chapter plays once and then moves on to the next.
+ * First-visit guide: one large clip of the real screens per chapter. The clip itself points at
+ * each target (circle/box + speech bubble), so the only text outside it is the current step.
+ * Each chapter plays once and then moves on to the next.
  */
 export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   const titleId = useId();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const listRef = useRef<HTMLOListElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const restartRef = useRef<HTMLButtonElement>(null);
   const focusRestartRef = useRef(false);
@@ -49,7 +49,6 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   // Only warm the next clip once the current one can play through, so the two never share bandwidth.
   const [currentReady, setCurrentReady] = useState(false);
   const actionIndex = activeActionIndex(chapter.actions, time);
-  const progress = duration > 0 ? Math.min(1, time / duration) : 0;
 
   // ModalLayer focuses the first button (close), which paints a large focus ring on open.
   // Move focus to the dialog title instead so screen readers announce it and nothing flashes.
@@ -98,16 +97,6 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playState]);
-
-  // Keep the current action visible inside the list without scrolling the page.
-  useEffect(() => {
-    const list = listRef.current;
-    const row = list?.children[actionIndex] as HTMLElement | undefined; // the <li>; its button fills it
-    if (!list || !row) return;
-    // The list is `relative`, so it is the rows' offsetParent and offsetTop is already list-relative.
-    const target = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
-    list.scrollTo({ top: Math.max(0, target), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-  }, [actionIndex, chapterIndex]);
 
   // "ended" is not a discrete event, so React may commit the done state after the next frame;
   // move focus once the overlay (and its restart button) has actually rendered.
@@ -164,8 +153,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
 
   const handleEnded = () => {
     if (isLast) {
-      // The play/pause button is hidden once everything has played (the overlay offers
-      // "처음부터 보기"), so hand keyboard focus over instead of dropping it on <body>.
+      // Once everything has played, move keyboard focus to the overlay's "처음부터 보기".
       const hadFocus = document.activeElement === toggleRef.current;
       setTime(duration);
       setPlayState("done");
@@ -176,7 +164,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
   };
 
   // "이어 보기" only makes sense once something has played (reduced-motion users start at 0).
-  const playLabel = playState === "playing" ? "일시정지" : time > 0 ? "이어 보기" : "재생";
+  const playLabel = playState === "playing" ? "일시정지" : playState === "done" ? "처음부터 보기" : time > 0 ? "이어 보기" : "재생";
   const PlayIcon = playState === "playing" ? Pause : Play;
 
   return (
@@ -186,8 +174,8 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
       className="np-onboarding fixed inset-0 z-[400] flex items-stretch justify-center bg-black/72 backdrop-blur-[2px] sm:items-center sm:p-6"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
-      <div className="np-onboarding-panel flex h-dvh w-full max-w-[1180px] flex-col overflow-hidden sm:h-auto sm:max-h-[calc(100dvh-48px)] sm:rounded-[16px] sm:border">
-        <header className="np-onboarding-header flex h-14 shrink-0 items-center justify-between gap-3 border-b pl-4 pr-1.5 sm:h-16 sm:pl-6 sm:pr-3">
+      <div className="np-onboarding-panel flex h-dvh w-full flex-col overflow-hidden sm:h-auto sm:max-h-[calc(100dvh-32px)] sm:rounded-[16px] sm:border">
+        <header className="np-onboarding-header flex h-14 shrink-0 items-center justify-between gap-3 pl-4 pr-1.5 sm:pl-5 sm:pr-2">
           <div className="flex min-w-0 items-baseline gap-2.5">
             <h2 id={titleId} tabIndex={-1} className="truncate text-[16px] font-semibold leading-[24px] outline-none">NeoPoly 시작 가이드</h2>
             <span className="np-onboarding-muted hidden text-[12px] leading-[18px] sm:inline">{GUIDE_LENGTH_LABEL}</span>
@@ -197,90 +185,8 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 pt-3 max-sm:portrait:flex max-sm:portrait:flex-col sm:px-6 sm:pb-6 sm:pt-4">
-          {/* Chapter progress sits at the top of the content, not in the header. */}
-          <ol className="grid grid-cols-5 gap-1.5 sm:gap-3" aria-label="가이드 단계">
-            {ONBOARDING_CHAPTERS.map((item, index) => {
-              const state = index < chapterIndex || playState === "done" ? "done" : index === chapterIndex ? "current" : "next";
-              const fill = state === "done" ? 1 : state === "current" ? progress : 0;
-              return (
-                <li key={item.id} className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => goTo(index)}
-                    aria-current={index === chapterIndex ? "step" : undefined}
-                    aria-label={`${index + 1}단계 ${item.label}${index === chapterIndex ? " (현재)" : ""}`}
-                    className={`np-onboarding-step group flex min-h-11 w-full min-w-0 flex-col justify-center gap-1.5 rounded-md py-1.5 text-left np-onboarding-step-${state}`}
-                  >
-                    <span className="flex min-w-0 items-baseline gap-1 text-[12px] leading-[18px]">
-                      <span className="hidden tabular-nums sm:inline">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    <span className="np-onboarding-track block h-[2px] w-full overflow-hidden rounded-full" aria-hidden="true">
-                      <span className="np-onboarding-fill block h-full origin-left rounded-full" style={{ transform: `scaleX(${fill})` }} />
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-
-          <div className="np-onboarding-grid mt-4 grid gap-5 max-sm:portrait:flex max-sm:portrait:min-h-0 max-sm:portrait:flex-1 max-sm:portrait:flex-col sm:mt-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] lg:gap-7">
-            {/* Explanation */}
-            <section className="np-onboarding-text order-2 flex min-w-0 flex-col max-sm:portrait:min-h-0 max-sm:portrait:flex-1 lg:order-1" aria-labelledby={`${titleId}-chapter`}>
-              <p className="np-onboarding-accent text-[12px] font-semibold uppercase leading-[18px] tracking-[0.06em]">
-                {String(chapterIndex + 1).padStart(2, "0")} · {chapter.eyebrow}
-              </p>
-              <h3 id={`${titleId}-chapter`} className="mt-1.5 text-[20px] font-semibold leading-[30px]">{chapter.title}</h3>
-              <p className="np-onboarding-secondary mt-1.5 text-[14px] leading-[24px]">{chapter.description}</p>
-              {/* -ml-2 cancels the buttons' own padding so the icons sit on the title's start line. */}
-              <div className="-ml-2 mt-1 flex items-center gap-1" role="group" aria-label="영상 재생">
-                <button type="button" onClick={replay} className="np-onboarding-text-button inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[14px] leading-[24px]">
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> 다시 보기
-                </button>
-                {playState !== "done" && (
-                  <>
-                    <span className="np-onboarding-divider h-3 w-px" aria-hidden="true" />
-                    <button ref={toggleRef} type="button" onClick={togglePlayback} className="np-onboarding-text-button inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[14px] leading-[24px]">
-                      <PlayIcon className="h-3.5 w-3.5" aria-hidden="true" /> {playLabel}
-                    </button>
-                  </>
-                )}
-              </div>
-
-              <ol ref={listRef} className="np-onboarding-actions relative mt-2 max-h-[148px] overflow-y-auto pr-1 max-sm:portrait:max-h-none max-sm:portrait:min-h-[148px] max-sm:portrait:flex-[0_1_auto] lg:max-h-[232px]" aria-label={`${chapter.label} 동작 순서`}>
-                {chapter.actions.map((action, index) => {
-                  const state = playState === "done" || index < actionIndex ? "done" : index === actionIndex ? "current" : "next";
-                  return (
-                    <li key={action.label}>
-                      <button
-                        type="button"
-                        onClick={() => playFromAction(index)}
-                        aria-current={state === "current" ? "step" : undefined}
-                        aria-label={`${index + 1}. ${action.label}부터 보기`}
-                        className={`np-onboarding-action flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] leading-[24px] np-onboarding-action-${state}`}
-                      >
-                        <span className="np-onboarding-chip flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold tabular-nums">{index + 1}</span>
-                        <span className="min-w-0 flex-1">{action.label}</span>
-                        <Play className="np-onboarding-action-play h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-
-              <p className="np-onboarding-muted mt-3 flex items-start gap-1.5 text-[12px] leading-[18px]">
-                <Info className="mt-[2px] h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{chapter.note}</span>
-              </p>
-              <p className="sr-only" aria-live="polite">
-                {playState === "done" ? "가이드를 모두 봤어요." : `${chapterIndex + 1}단계 ${chapter.label}`}
-              </p>
-            </section>
-
-            {/* Real-screen clip */}
-            <div className="np-onboarding-media order-1 min-w-0 lg:order-2">
-              <div className="np-onboarding-video relative aspect-video w-full overflow-hidden rounded-[10px] border sm:rounded-[12px]">
+        <div className="np-onboarding-body min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 max-sm:portrait:flex max-sm:portrait:flex-col max-sm:portrait:justify-center sm:px-5">
+              <div className="np-onboarding-video relative aspect-video w-full overflow-hidden border-y sm:rounded-[12px] sm:border">
                 <video
                   key={chapter.id}
                   ref={videoRef}
@@ -302,7 +208,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                   onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
                   onCanPlayThrough={() => setCurrentReady(true)}
                   onTimeUpdate={(event) => { if (playState !== "playing") setTime(event.currentTarget.currentTime); }}
-                  // Tapping the clip pauses/resumes it; keyboard users have the buttons beside the text.
+                  // Tapping the clip pauses/resumes it; keyboard users have the buttons below it.
                   onClick={togglePlayback}
                   className="absolute inset-0 h-full w-full cursor-pointer object-cover"
                 />
@@ -338,10 +244,72 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
               </div>
-              <p className="np-onboarding-caption np-onboarding-muted mt-2 hidden text-[12px] leading-[18px] sm:block">
-                실제 NeoPoly 화면을 녹화한 영상이에요. 커서와 번호는 설명을 위해 더했어요.
+          <div className="px-4 pt-3 sm:px-0">
+            {/* Current step. The clip says the same thing, but its text is too small to read on phones. */}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <button
+                ref={toggleRef}
+                type="button"
+                onClick={togglePlayback}
+                aria-label={playLabel}
+                className="np-onboarding-play flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
+              >
+                <PlayIcon className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <p className="min-w-0 flex-1 text-[16px] font-semibold leading-[24px]">
+                {chapter.actions[actionIndex].label}
+                <span className="np-onboarding-muted ml-2 whitespace-nowrap text-[12px] font-normal tabular-nums">{actionIndex + 1} / {chapter.actions.length}</span>
               </p>
+              <button type="button" onClick={replay} className="np-onboarding-text-button inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-[14px] leading-[24px]">
+                <RotateCcw className="h-4 w-4" aria-hidden="true" /> 다시 보기
+              </button>
             </div>
+
+            {/* One segment per action: shows progress and replays the clip from that action. */}
+            <ol className="np-onboarding-segments mt-1 flex" aria-label={`${chapter.label} 동작 순서`}>
+              {chapter.actions.map((action, index) => {
+                const end = chapter.actions[index + 1]?.start ?? (duration || chapter.seconds);
+                const fill = playState === "done" ? 1 : Math.max(0, Math.min(1, (time - action.start) / (end - action.start)));
+                return (
+                  <li key={action.label} className="min-w-0" style={{ flexGrow: end - action.start, flexBasis: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => playFromAction(index)}
+                      title={action.label}
+                      aria-current={index === actionIndex ? "step" : undefined}
+                      aria-label={`${index + 1}. ${action.label}부터 보기`}
+                      className="np-onboarding-segment flex h-6 w-full items-center px-px"
+                    >
+                      <span className="np-onboarding-track block h-1 w-full overflow-hidden rounded-full" aria-hidden="true">
+                        <span className="np-onboarding-fill block h-full origin-left" style={{ transform: `scaleX(${fill})` }} />
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <ol className="grid grid-cols-4 gap-1 sm:flex" aria-label="가이드 단계">
+                {ONBOARDING_CHAPTERS.map((item, index) => (
+                  <li key={item.id} className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => goTo(index)}
+                      aria-current={index === chapterIndex ? "step" : undefined}
+                      aria-label={`${index + 1}단계 ${item.label}${index === chapterIndex ? " (현재)" : ""}`}
+                      className={`np-onboarding-step min-h-11 w-full truncate rounded-lg px-1 text-[14px] leading-[24px] sm:px-3.5 ${index === chapterIndex ? "np-onboarding-step-current" : ""}`}
+                    >
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <p className="np-onboarding-muted text-[12px] leading-[18px]">{chapter.note}</p>
+            </div>
+            <p className="sr-only" aria-live="polite">
+              {playState === "done" ? "가이드를 모두 봤어요." : `${chapterIndex + 1}단계 ${chapter.label}`}
+            </p>
           </div>
         </div>
       </div>

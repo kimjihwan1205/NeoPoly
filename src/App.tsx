@@ -26,6 +26,7 @@ import ReferencePage, {
 import ProjectPage, { DEFAULT_PROJECTS } from './components/ProjectPage';
 import NotesPage, { NOTES, type NoteItem } from './components/NotesPage';
 import NoteEditorPage from './components/NoteEditorPage';
+import QuickNoteDialog from './components/QuickNoteDialog';
 import {
   AIBoardOrganizer,
   AIOrganizedBoard,
@@ -5539,6 +5540,8 @@ export default function App() {
   const [quickCollections, setQuickCollections] = useStoredState<QuickCollections>(QUICK_COLLECTIONS_KEY, emptyQuickCollections);
   const [quickDialog, setQuickDialog] = useState<{ target: "notes" | "references"; asset: QuickCollectAsset } | null>(null);
   const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
+  // `note: null` writes a new note; the dialog opens over whatever screen is showing.
+  const [quickNote, setQuickNote] = useState<{ note: NoteItem | null } | null>(null);
 
   const [savedPanelNotes] = useStoredState<NoteItem[]>("neopoly_notes_v3", NOTES);
   const [trashedPanelNotes] = useStoredIdSet("neopoly_note_trash_v3");
@@ -5609,6 +5612,8 @@ export default function App() {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (mainPanelRef.current?.contains(target)) return;
+      // The quick note dialog opens on top of the panel; using it must not close the panel.
+      if (target instanceof Element && target.closest('[role="dialog"]')) return;
       setIsPanelOpen(false);
     };
 
@@ -5683,6 +5688,8 @@ export default function App() {
     setCurrentPage('board');
   };
 
+  const openQuickNote = (note: NoteItem | null = null) => setQuickNote({ note });
+
   const openNoteEditor = (note: NoteItem | null = null) => {
     setEditingNote(note);
     setCurrentPage('note-editor');
@@ -5745,7 +5752,7 @@ export default function App() {
           favorites={favorites}
           toggleFavorite={toggleFavorite}
           initialView={focusedBoardView}
-          onEditNote={openNoteEditor}
+          onEditNote={openQuickNote}
         />
       ) : currentPage === 'projects' ? (
         <ProjectPage onNavigate={(page) => setCurrentPage(page as PageType)} selectedProjectId={focusedProjectId ?? undefined} />
@@ -5909,7 +5916,7 @@ export default function App() {
                       <button
                         key={note.id}
                         type="button"
-                        onClick={() => { setIsPanelOpen(false); openBoardPage('notes'); }}
+                        onClick={() => openQuickNote(note)}
                         className="h-[82px] flex flex-col justify-center bg-surface-primary/85 hover:bg-surface-primary px-3.5 rounded-[10px] border border-border-primary/20 transition-all hover:scale-[1.005] hover:border-border-primary/60 shadow-[0_4px_12px_rgba(0,0,0,0.15)] cursor-pointer group text-left"
                       >
                         <div className="flex flex-col gap-2 w-full">
@@ -5924,10 +5931,7 @@ export default function App() {
                     ))}
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsPanelOpen(false);
-                        openNoteEditor(null);
-                      }}
+                      onClick={() => openQuickNote(null)}
                       className="flex h-9 items-center justify-center gap-2 rounded-md px-2 text-[14px] font-medium text-text-secondary transition hover:bg-white/5 hover:text-brand-primary"
                     >
                       <Plus className="h-4 w-4" />
@@ -6007,6 +6011,20 @@ export default function App() {
             setIsPanelOpen(false);
             setIsPanelDropMode(false);
             setCurrentPage(page);
+          }}
+        />
+      )}
+
+      {quickNote && (
+        <QuickNoteDialog
+          key={quickNote.note?.id ?? "new"}
+          note={quickNote.note}
+          onClose={() => setQuickNote(null)}
+          onSaved={() => setQuickNote(null)}
+          onOpenFull={() => {
+            setQuickNote(null);
+            setIsPanelOpen(false);
+            openNoteEditor(quickNote.note);
           }}
         />
       )}

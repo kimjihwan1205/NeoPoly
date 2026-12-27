@@ -1,20 +1,23 @@
 // Shared recorder for the onboarding clips.
-// Drives the real app with Playwright, draws a fake cursor / numbered badges / captions as an
+// Drives the real app with Playwright, draws a fake cursor / callouts (callout.mjs) / captions as an
 // overlay (headless capture has no OS cursor), captures CDP screencast frames and encodes them
-// with ffmpeg into the same format as public/onboarding/*.mp4 (H.264, 1024x576, 30fps).
+// with ffmpeg into the same format as public/onboarding/*.mp4 (H.264, 1600x900, 30fps).
 //
 // Pacing rules (so the text list never runs ahead of the clip):
-//  - an action "starts" when its badge appears and the cursor starts moving to it,
+//  - an action "starts" when its callout appears; the cursor acts after the bubble can be read,
 //  - every action stays current for at least MIN_STEP_MS,
 //  - typed text appears one character at a time.
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { CALLOUT_MS, installCallout, readMs } from './callout.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 export const W = 1440;
 export const H = 810;
+/** Capture above CSS size so text stays sharp now that the guide shows the clip large. */
+export const SCALE = 1.5;
 export const MIN_STEP_MS = 1700;
 
 const OVERLAY_INIT = () => {
@@ -25,22 +28,20 @@ const OVERLAY_INIT = () => {
     root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
     root.innerHTML = `
       <style>
-        @keyframes np-badge-in { from { transform: translate(-50%,-50%) scale(.55); opacity: 0 } to { transform: translate(-50%,-50%) scale(1); opacity: 1 } }
         @keyframes np-cap-in { from { transform: translate(-50%, 8px); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
         @keyframes np-click { from { transform: translate(-50%,-50%) scale(.4); opacity: .9 } to { transform: translate(-50%,-50%) scale(1.5); opacity: 0 } }
       </style>
       <div id="ov-ghost" style="position:absolute;left:0;top:0;width:132px;height:84px;border-radius:8px;overflow:hidden;border:2px solid rgba(255,255,255,.75);box-shadow:0 10px 30px rgba(0,0,0,.55);opacity:0;transition:opacity .12s;">
         <img style="width:100%;height:100%;object-fit:cover;display:block" alt="">
       </div>
-      <div id="ov-ring" style="position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;border:3px solid #EDB24D;opacity:0;"></div>
-      <div id="ov-badge" style="position:absolute;left:0;top:0;display:none;box-sizing:border-box;width:44px;height:44px;border-radius:50%;border:3px solid #E4AA45;background:#17120A;color:#EDB24D;font:700 22px/1 -apple-system,'Apple SD Gothic Neo',sans-serif;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,.6);transform:translate(-50%,-50%);"></div>
-      <div id="ov-cap" style="position:absolute;left:50%;bottom:28px;display:none;align-items:center;gap:10px;padding:12px 22px;border-radius:12px;border:2px solid #E4AA45;background:rgba(23,18,10,.94);color:#F4E6C8;font:600 20px/1.2 -apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);white-space:nowrap;transform:translateX(-50%);"></div>
+      <div id="ov-ring" style="position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;border:3px solid #1BFF07;opacity:0;"></div>
+      <div id="ov-cap" style="position:absolute;left:50%;bottom:28px;display:none;align-items:center;gap:10px;padding:12px 22px;border-radius:12px;border:1.5px solid #1BFF07;background:rgba(238,255,241,.86);color:#020F01;font:700 20px/1.2 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);white-space:nowrap;transform:translateX(-50%);"></div>
       <svg id="ov-cursor" width="30" height="30" viewBox="0 0 24 24" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))">
         <path d="M3 2 L3 19.5 L7.6 15.4 L10.6 22 L13.6 20.7 L10.7 14.2 L16.8 14.2 Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/>
       </svg>`;
     document.documentElement.appendChild(root);
     const $ = (id) => root.querySelector(id);
-    const cursor = $('#ov-cursor'), ghost = $('#ov-ghost'), badge = $('#ov-badge'), cap = $('#ov-cap'), ring = $('#ov-ring');
+    const cursor = $('#ov-cursor'), ghost = $('#ov-ghost'), cap = $('#ov-cap'), ring = $('#ov-ring');
     window.__ov = {
       move(x, y) {
         cursor.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
@@ -50,20 +51,13 @@ const OVERLAY_INIT = () => {
         if (src) { ghost.querySelector('img').src = src; ghost.style.opacity = '.88'; }
         else ghost.style.opacity = '0';
       },
-      badge(n, x, y) {
-        if (n == null) { badge.style.display = 'none'; return; }
-        badge.textContent = String(n);
-        badge.style.left = `${x}px`; badge.style.top = `${y}px`;
-        badge.style.display = 'flex';
-        badge.style.animation = 'none'; void badge.offsetWidth; badge.style.animation = 'np-badge-in .22s ease-out';
-      },
       click(x, y) {
         ring.style.left = `${x}px`; ring.style.top = `${y}px`;
         ring.style.animation = 'none'; void ring.offsetWidth; ring.style.animation = 'np-click .45s ease-out forwards';
       },
       caption(text, pos) {
         if (!text) { cap.style.display = 'none'; return; }
-        cap.innerHTML = `<span style="color:#EDB24D;font-size:22px">✓</span><span></span>`;
+        cap.innerHTML = `<span style="font-size:22px">✓</span><span></span>`;
         cap.lastChild.textContent = text;
         cap.style.top = pos === 'top' ? '96px' : '';
         cap.style.bottom = pos === 'top' ? '' : '28px';
@@ -120,54 +114,50 @@ export class Recorder {
   // Native drag delivers the last dragover one move late; a small wiggle lets the target see it.
   async settle() { await this.glide(this.cur.x + 3, this.cur.y + 1, 60); await this.glide(this.cur.x - 3, this.cur.y - 1, 60); }
 
-  badgeAt(b, where = 'above') {
-    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
-    const p = {
-      above: { x: cx, y: b.y - 24 },
-      below: { x: cx, y: b.y + b.height + 24 },
-      left: { x: b.x - 26, y: cy },
-      right: { x: b.x + b.width + 26, y: cy },
-      tr: { x: b.x + b.width - 6, y: b.y - 6 },
-      tl: { x: b.x + 6, y: b.y - 6 },
-      inside: { x: b.x + 30, y: b.y + 30 },
-    }[where] || where;
-    return { x: clamp(p.x, 26, W - 26), y: clamp(p.y, 26, H - 26) };
-  }
-
   /** One numbered action. `fn` performs it; the action stays current for at least MIN_STEP_MS. */
   async step(n, label, fn, { min = MIN_STEP_MS } = {}) {
     const t0 = Date.now();
     this.marks.push({ n, label, wall: t0 / 1000 });
-    this.currentStep = n;
+    this.currentLabel = label;
     await fn();
+    await this.hideCallout();
     const left = min - (Date.now() - t0);
     if (left > 0) await this.pause(left);
   }
 
-  async showBadge(target, where = 'above') {
+  /**
+   * Circle/box the target and say what happens next. Resolves once the callout has drawn;
+   * `read: true` also waits long enough to read it (use before a drag).
+   */
+  async callout(target, { say = this.currentLabel, side = null, shape = 'auto', pad = null, read = false } = {}) {
     const b = await this.box(target);
-    const p = this.badgeAt(b, where);
-    await this.ov('badge', this.currentStep, p.x, p.y);
+    await this.page.evaluate(([box, text, o]) => window.__callout.show(box, text, o),
+      [{ x: b.x, y: b.y, width: b.width, height: b.height }, say, { side, shape, pad }]);
+    await this.pause(CALLOUT_MS + (read ? readMs(say) : 0));
     return b;
   }
 
-  hideBadge() { return this.ov('badge', null); }
+  hideCallout() { return this.page.evaluate(() => window.__callout.hide()); }
 
-  /** Badge the target, glide there, click it. `at` picks the click point inside the box (0..1). */
-  async clickOn(target, { badge = 'above', ms = 750, at = [0.5, 0.5], hold = 220, after = 450, keepBadge = false } = {}) {
-    const b = badge ? await this.showBadge(target, badge) : await this.box(target);
+  /**
+   * Call out the target, glide there, click it. `at` picks the click point inside the box (0..1).
+   * `side`: preferred bubble side ('right' | 'left' | 'below' | 'above'); `quiet` skips the callout.
+   */
+  async clickOn(target, { side = null, say, shape, pad, quiet = false, ms = 750, at = [0.5, 0.5], hold = 420, after = 450, keep = false } = {}) {
+    const b = quiet ? await this.box(target) : await this.callout(target, { side, say, shape, pad });
     const x = b.x + b.width * at[0], y = b.y + b.height * at[1];
     await this.glide(x, y, ms);
     await this.pause(hold);
     await this.ov('click', x, y);
+    // Fade the callout first so it never hangs over the screen the click opens.
+    if (!keep) { await this.hideCallout(); await this.pause(170); }
     await this.page.mouse.down(); await this.page.mouse.up();
-    if (!keepBadge) { await this.pause(120); await this.hideBadge(); }
     await this.pause(after);
     return b;
   }
 
-  async moveTo(target, { badge = null, ms = 700, at = [0.5, 0.5] } = {}) {
-    const b = badge ? await this.showBadge(target, badge) : await this.box(target);
+  async moveTo(target, { callout = null, ms = 700, at = [0.5, 0.5] } = {}) {
+    const b = callout ? await this.callout(target, callout) : await this.box(target);
     await this.glide(b.x + b.width * at[0], b.y + b.height * at[1], ms);
     return b;
   }
@@ -213,7 +203,7 @@ export class Recorder {
     });
     await this.ov('move', this.cur.x, this.cur.y);
     await this.page.mouse.move(this.cur.x, this.cur.y);
-    await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
+    await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: W * SCALE, maxHeight: H * SCALE, everyNthFrame: 1 });
     await this.pause(400);
     this.wallStart = Date.now() / 1000;
   }
@@ -237,7 +227,7 @@ export class Recorder {
     const mp4 = path.join(publicDir, `${id}.mp4`);
     const jpg = path.join(publicDir, `${id}.jpg`);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${this.dir}/concat.txt`,
-      '-vf', 'fps=30,scale=1024:576:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high',
+      '-vf', 'fps=30,scale=1600:900:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high',
       '-preset', 'slow', '-crf', '28', '-movflags', '+faststart', '-an', mp4]);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', mp4, '-frames:v', '1', '-q:v', '4', jpg]);
     const duration = +(used.at(-1).t - startT).toFixed(2);
@@ -259,8 +249,9 @@ export async function record({ id, base, setup, run, startCursor, publicDir, wor
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(`${dir}/frames`, { recursive: true });
   const browser = await chromium.launch({ channel: 'chrome' });
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
   await ctx.addInitScript(OVERLAY_INIT);
+  await ctx.addInitScript(installCallout);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -285,7 +276,7 @@ export async function record({ id, base, setup, run, startCursor, publicDir, wor
   }
 }
 
-/** CLI helper: node ch1-discover.mjs [baseUrl] [publicDir] [workDir] */
+/** CLI helper: node ch1-references.mjs [baseUrl] [publicDir] [workDir] */
 export function cliArgs(importMetaUrl) {
   const here = path.dirname(new URL(importMetaUrl).pathname);
   const repo = path.resolve(here, '../../..');

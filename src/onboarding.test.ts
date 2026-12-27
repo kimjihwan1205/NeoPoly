@@ -10,15 +10,15 @@ import {
   shouldShowOnboardingHint,
 } from "./onboarding";
 
-test("guide covers the five chapters in the agreed order", () => {
+test("guide covers the four chapters in the agreed order", () => {
   assert.deepEqual(
     ONBOARDING_CHAPTERS.map((chapter) => chapter.label),
-    ["작품 탐색", "레퍼런스", "메모", "AI Studio", "제품 등록"],
+    ["레퍼런스", "메모", "AI Studio", "제품 등록"],
   );
 });
 
-test("action numbers match the badges burned into each review clip", () => {
-  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [4, 10, 4, 38, 8]);
+test("actions match the callouts recorded in each clip", () => {
+  assert.deepEqual(ONBOARDING_CHAPTERS.map((chapter) => chapter.actions.length), [6, 7, 38, 8]);
   for (const chapter of ONBOARDING_CHAPTERS) {
     assert.equal(chapter.actions[0].start, 0, `${chapter.id} starts at action 1`);
     for (let i = 1; i < chapter.actions.length; i += 1) {
@@ -39,7 +39,7 @@ test("action copy names the step, not a specific sample work", () => {
 test("the header states the real total length", () => {
   assert.equal(guideLengthLabel([{ seconds: 50 }, { seconds: 45 }] as never), "2단계 · 약 2분");
   assert.equal(guideLengthLabel([{ seconds: 20 }] as never), "1단계 · 약 1분");
-  assert.match(guideLengthLabel(), /^5단계 · 약 \d+분$/);
+  assert.match(guideLengthLabel(), /^4단계 · 약 \d+분$/);
 });
 
 test("every chapter clip and poster ships with the app", () => {
@@ -53,10 +53,9 @@ test("every chapter clip and poster ships with the app", () => {
 test("copy does not present demo output as live AI generation or a real sale", () => {
   const studio = ONBOARDING_CHAPTERS.find((chapter) => chapter.id === "studio")!;
   assert.match(studio.note, /시연용 샘플/);
-  assert.match(ONBOARDING_CHAPTERS[0].note, /실제 결제는 일어나지 않아요/);
-  assert.match(ONBOARDING_CHAPTERS[4].note, /실제 공개·판매는 되지 않아요/);
+  assert.match(ONBOARDING_CHAPTERS[3].note, /실제 공개·판매는 되지 않아요/);
   for (const chapter of ONBOARDING_CHAPTERS) {
-    const copy = [chapter.title, chapter.description, ...chapter.actions.map((action) => action.label)].join(" ");
+    const copy = [...chapter.actions.map((action) => action.label)].join(" ");
     assert.doesNotMatch(copy, /AI가 (생성|만들)|자동 생성|실시간 생성|직접 해보기/, chapter.id);
   }
 });
@@ -104,4 +103,12 @@ test("the header keeps a guide button that reopens the onboarding", () => {
   const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
   assert.match(app, /aria-label="시작 가이드 열기"/);
   assert.match(app, /onOpenGuide/);
+});
+
+test("notes open over the current screen instead of navigating to the editor page", () => {
+  const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+  assert.match(app, /onEditNote=\{openQuickNote\}/);
+  // The full page is only reached from the dialog's "크게 쓰기".
+  assert.equal(app.match(/openNoteEditor\(/g)?.length, 1);
+  assert.match(app, /onOpenFull=\{\(\) => \{[^}]*openNoteEditor\(quickNote\.note\)/);
 });
