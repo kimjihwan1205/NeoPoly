@@ -1,5 +1,5 @@
-// Callout motion for the guide clips: a green circle/rectangle around the target, a pointer line
-// and a speech bubble. Look comes from the Figma frame "Section 1" (node 10-23).
+// Callout motion for the guide clips: a gold circle/rectangle around the target, a pointer line
+// and a speech bubble. Shape comes from the Figma frame "Section 1" (node 10-23), colors from NeoPoly.
 // `installCallout` runs inside the recorded page, so it must stay self-contained.
 
 export const CALLOUT_MS = 520; // ring -> line -> bubble, fully visible after this
@@ -10,7 +10,7 @@ export const readMs = (text) => Math.min(1500, 450 + text.length * 32);
 export const installCallout = () => {
   const install = () => {
     if (window.__callout) return;
-    const GREEN = '#1BFF07';
+    const ACCENT = '#FFC247'; // NeoPoly gold, a step brighter than the site's buttons
     const GAP = 34; // pointer length between ring and bubble
     const EDGE = 14;
     const host = document.createElement('div');
@@ -20,11 +20,11 @@ export const installCallout = () => {
       @keyframes co-line { from { transform: scaleX(0) } to { transform: scaleX(1) } }
       @keyframes co-bubble { from { translate: var(--dx) var(--dy); opacity: 0 } to { translate: 0 0; opacity: 1 } }
       .co { position:absolute; inset:0; transition: opacity 160ms ease-in }
-      .co-ring { position:absolute; box-sizing:border-box; border:2.5px solid ${GREEN}; animation: co-ring 260ms cubic-bezier(.2,0,0,1) both }
+      .co-ring { position:absolute; box-sizing:border-box; box-shadow:0 0 0 1.5px rgba(0,0,0,.5), inset 0 0 0 1.5px rgba(0,0,0,.35); border:3px solid ${ACCENT}; animation: co-ring 260ms cubic-bezier(.2,0,0,1) both }
       .co-line { position:absolute; height:12px; transform-origin:0 50%; }
       .co-line svg { display:block; overflow:visible; transform-origin:0 50%; animation: co-line 180ms cubic-bezier(.2,0,0,1) 160ms both }
-      .co-bubble { position:absolute; box-sizing:border-box; padding:12px 20px; border-radius:8px; border:1.5px solid ${GREEN};
-        background:rgba(238,255,241,.78); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); color:#020F01;
+      .co-bubble { position:absolute; box-sizing:border-box; padding:12px 20px; border-radius:8px; border:1.5px solid ${ACCENT};
+        background:#FFF7E6; box-shadow:0 6px 20px rgba(0,0,0,.45); color:#17120A;
         font:700 18px/1.35 Pretendard,'Pretendard Variable',-apple-system,'Apple SD Gothic Neo',sans-serif; white-space:nowrap;
         animation: co-bubble 220ms cubic-bezier(.2,0,0,1) 300ms both }
     </style>`;
@@ -54,7 +54,7 @@ export const installCallout = () => {
         }
         const el = document.createElement('div');
         el.className = 'co';
-        el.innerHTML = `<div class="co-ring"></div><div class="co-line"><svg height="12"><path fill="${GREEN}"/></svg></div><div class="co-bubble"></div>`;
+        el.innerHTML = `<div class="co-ring"></div><div class="co-line"><svg height="12"><path fill="${ACCENT}"/></svg></div><div class="co-bubble"></div>`;
         const [ring, line, bubble] = el.children;
         ring.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;border-radius:${circle ? '50%' : '8px'}`;
         bubble.textContent = text;

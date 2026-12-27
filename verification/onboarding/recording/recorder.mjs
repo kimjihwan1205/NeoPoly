@@ -39,8 +39,8 @@ const OVERLAY_INIT = () => {
       <div id="ov-ghost" style="position:absolute;left:0;top:0;width:132px;height:84px;border-radius:8px;overflow:hidden;border:2px solid rgba(255,255,255,.75);box-shadow:0 10px 30px rgba(0,0,0,.55);opacity:0;transition:opacity .12s;">
         <img style="width:100%;height:100%;object-fit:cover;display:block" alt="">
       </div>
-      <div id="ov-ring" style="position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;border:3px solid #1BFF07;opacity:0;"></div>
-      <div id="ov-cap" style="position:absolute;left:50%;bottom:28px;display:none;align-items:center;gap:10px;padding:12px 22px;border-radius:12px;border:1.5px solid #1BFF07;background:rgba(238,255,241,.86);color:#020F01;font:700 20px/1.2 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);white-space:nowrap;transform:translateX(-50%);"></div>
+      <div id="ov-ring" style="position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;border:3px solid #FFC247;opacity:0;"></div>
+      <div id="ov-cap" style="position:absolute;left:50%;bottom:28px;display:none;align-items:center;gap:10px;padding:12px 22px;border-radius:12px;border:1.5px solid #FFC247;background:#FFF7E6;color:#17120A;font:700 20px/1.2 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);white-space:nowrap;transform:translateX(-50%);"></div>
       <svg id="ov-cursor" width="36" height="36" viewBox="0 0 24 24" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))">
         <path d="M3 2 L9.4 19 L12.2 11.4 L19.8 8.6 Z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/>
       </svg>`;
