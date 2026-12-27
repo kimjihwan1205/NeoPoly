@@ -22,7 +22,7 @@ const result = await record({
     });
     await step('원하는 방식 선택', async () => {
       const cards = await rec.boxes(page.locator('.np-studio-workflow-card'));
-      await rec.choose(cards, { names: ['처음부터 3D까지 한 번에', '이미지만 만들기', '3D 모델만 작업하기'] });
+      await rec.choose(cards);
       await rec.clickOn(cards[0], { quiet: true, at: [0.45, 0.55], ms: 700, hold: 200, after: 300 });
       await btn('풀 워크플로우 소개 닫기').waitFor();
       await rec.pause(500);
@@ -33,15 +33,15 @@ const result = await record({
     });
     await step('시작 방법 선택', async () => {
       const starts = await rec.boxes(page.getByRole('button', { name: /^(빈 프로젝트로 시작|프로젝트 이어서 시작|보드에서 가져오기)/ }));
-      await rec.choose(starts, { names: ['빈 상태로 시작하기', '기존 프로젝트에서 이어하기', '보드에서 가져오기'] });
-      await rec.clickOn(starts[2], { quiet: true, at: [0.45, 0.55], ms: 60, hold: 200, after: 300 });
+      await rec.choose(starts);
+      await rec.clickOn(starts[2], { quiet: true, at: [0.45, 0.55], ms: 650, hold: 200, after: 300 });
       await visible(btn('레퍼런스')).last().waitFor();
       await rec.pause(400);
     });
     await step('가져올 자료 선택', async () => {
       const tabs = await rec.boxes(visible(page.getByRole('button', { name: /^(노트|레퍼런스)$/ })));
-      await rec.choose(tabs, { side: 'right', names: ['저장한 노트', '저장한 레퍼런스'] });
-      await rec.clickOn(tabs[1], { quiet: true, at: [0.45, 0.55], ms: 60, hold: 200, after: 600 });
+      await rec.choose(tabs, { side: 'right' });
+      await rec.clickOn(tabs[1], { quiet: true, at: [0.45, 0.55], ms: 650, hold: 200, after: 600 });
     });
     await step('보드 목록 펼치기', async () => {
       await rec.clickOn(btn('전체 보드'), { side: 'right', ms: 600, after: 500 });
@@ -49,7 +49,7 @@ const result = await record({
     await step('원하는 보드 선택', async () => {
       const item = visible(page.getByText('오크 전사 무드')).last().locator('xpath=ancestor::button[1]');
       const rows = (await rec.boxes(item.locator('xpath=../button'))).slice(1); // the first row is "전체 보드"
-      await rec.choose(rows, { side: 'right', sweep: 260 });
+      await rec.choose(rows, { side: 'right' });
       await rec.clickOn(item, { quiet: true, ms: 300, hold: 200, after: 700 });
     });
     await step('원하는 레퍼런스 선택', async () => {
@@ -98,7 +98,7 @@ const result = await record({
     // Suggested answers: outline all of them, then pick the first.
     const answer = async ({ quiet = false } = {}) => {
       const options = await rec.boxes(page.locator('.np-prompt-options button'));
-      if (!quiet) await rec.choose(options, { side: 'below', sweep: 240 });
+      if (!quiet) await rec.choose(options, { side: 'below' });
       const from = await promptLength();
       await rec.clickOn(options[0], { quiet: true, ms: 450, hold: 200, after: 200 });
       await written(from);
@@ -119,12 +119,12 @@ const result = await record({
     });
     await step('원하는 컨셉 선택', async () => {
       const samples = [[24, 164], [488, 164], [24, 487], [488, 487]].map(([x, y]) => ({ x, y, width: 448, height: 307 }));
-      await rec.choose(samples, { side: 'right', at: [0.45, 0.6] });
+      await rec.choose(samples, { side: 'right' });
       await rec.clickOn(samples[0], { quiet: true, at: [0.45, 0.6], ms: 700, after: 600 });
     });
     await step('필요한 작업 선택', async () => {
       const next = await rec.boxes(page.getByRole('button', { name: /^(턴어라운드 제작|이미지 모듈화)$/ }));
-      await rec.choose(next, { side: 'above', names: ['네 방향 이미지 만들기', '부위별로 나누기'] });
+      await rec.choose(next, { side: 'above' });
       await rec.clickOn(next[0], { quiet: true, ms: 500, after: 450 });
       await rec.clickOn(next[1], { quiet: true, ms: 500, after: 500 });
     });

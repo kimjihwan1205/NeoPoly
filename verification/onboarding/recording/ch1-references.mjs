@@ -23,7 +23,7 @@ const result = await record({
       // The visitor picks any work: outline the rows on screen, then open one.
       const works = (await rec.boxes(page.locator('main [draggable="true"]').locator('visible=true')))
         .filter((b) => b.y > 100 && b.y + b.height < 760).slice(0, 8);
-      await rec.choose(works, { side: 'below', sweep: 240 });
+      await rec.choose(works, { side: 'below' });
       await rec.clickOn(card, { quiet: true, at: [0.5, 0.45], ms: 700, after: 500 });
       await page.locator('.np-product-media img').first().waitFor();
       await page.waitForFunction(() => scrollY < 2);
@@ -67,7 +67,7 @@ const result = await record({
     await rec.step(4, '담을 보드를 고릅니다', async () => {
       const board = page.getByRole('dialog').getByRole('button', { name: /캐릭터 컨셉/ }).first();
       const rows = (await rec.boxes(board.locator('xpath=../button'))).slice(0, 4);
-      await rec.choose(rows, { side: 'right', at: [0.88, 0.5], sweep: 240 });
+      await rec.choose(rows, { side: 'right' });
       await rec.clickOn(board, { quiet: true, at: [0.88, 0.5], ms: 500, after: 900 });
     });
 

@@ -177,21 +177,13 @@ export class Recorder {
   }
 
   /**
-   * A choice the user makes: outline all options together, then show them one by one.
-   * `names`: a bubble per option, in order. Without names the cursor just passes over each option.
-   * Click the picked option next with `clickOn(option, { quiet: true })`.
+   * A choice the user makes: outline all options together with one bubble.
+   * Then click the picked option with `clickOn(option, { quiet: true })`; the others are not explained or hovered.
    */
-  async choose(options, { say = this.currentLabel, side = 'below', names = null, at = [0.45, 0.55], sweep = 420 } = {}) {
+  async choose(options, { say = this.currentLabel, side = 'below' } = {}) {
     const x = Math.min(...options.map((o) => o.x)), y = Math.min(...options.map((o) => o.y));
     const right = Math.max(...options.map((o) => o.x + o.width)), bottom = Math.max(...options.map((o) => o.y + o.height));
     await this.callout({ x, y, width: right - x, height: bottom - y }, { say, side, shape: 'rect', read: true });
-    for (const [i, o] of options.entries()) {
-      if (names) await this.callout(o, { say: names[i], side, shape: 'rect' });
-      await this.glide(o.x + o.width * at[0], o.y + o.height * at[1], sweep);
-      await this.pause(names ? readMs(names[i]) : 130);
-    }
-    // The last option's bubble must not stay up while another option gets clicked.
-    if (names) await this.hideCallout();
   }
 
   async moveTo(target, { callout = null, ms = 700, at = [0.5, 0.5] } = {}) {
