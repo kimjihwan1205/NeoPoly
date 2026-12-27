@@ -1,13 +1,13 @@
 // Shared recorder for the onboarding clips.
 // Drives the real app with Playwright, draws a fake cursor / callouts (callout.mjs) / captions as an
 // overlay (headless capture has no OS cursor), captures CDP screencast frames and encodes them
-// with ffmpeg into the same format as public/onboarding/*.mp4 (H.264, 1600x900, 30fps).
+// with ffmpeg into the same format as public/onboarding/*.mp4 (H.264, 2560x1440, 30fps).
 //
 // Pacing rules (so the text list never runs ahead of the clip):
 //  - an action "starts" when its callout appears; the cursor acts after the bubble can be read,
 //  - every action stays current for at least MIN_STEP_MS,
 //  - typed text appears one character at a time.
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { CALLOUT_MS, installCallout, readMs } from './callout.mjs';
@@ -16,8 +16,13 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 export const W = 1440;
 export const H = 810;
-/** Capture above CSS size so text stays sharp now that the guide shows the clip large. */
-export const SCALE = 1.5;
+/**
+ * Capture at 2x so text stays sharp on Retina screens. The context's deviceScaleFactor alone is not
+ * enough: screencast frames stay at CSS size unless Chrome itself runs with --force-device-scale-factor.
+ */
+export const SCALE = 2;
+const OUT_W = 2560;
+const OUT_H = 1440;
 export const MIN_STEP_MS = 1700;
 
 const OVERLAY_INIT = () => {
@@ -71,6 +76,13 @@ const OVERLAY_INIT = () => {
 
 const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function jpegSize(file) {
+  const b = readFileSync(file);
+  let i = 2;
+  while (!(b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2)) i += 2 + b.readUInt16BE(i + 2);
+  return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+}
 
 export class Recorder {
   constructor(page) {
@@ -212,7 +224,11 @@ export class Recorder {
     await this.cdp.send('Page.stopScreencast').catch(() => {});
     await this.pause(200);
     const frames = this.frames;
+    const shot = jpegSize(frames.at(-1).file);
+    if (shot.width < W * SCALE) throw new Error(`captured ${shot.width}x${shot.height}, expected ${W * SCALE}x${H * SCALE}: text would be blurry`);
     const offset = frames.map((f) => f.t - f.wall).sort((a, b) => a - b)[Math.floor(frames.length / 2)];
+    // Frames can arrive out of order under load; unsorted they flicker and stretch the clip.
+    frames.sort((a, b) => a.t - b.t);
     const startT = this.wallStart + offset;
     const used = frames.filter((f) => f.t >= startT - 0.001);
     if (frames.some((f) => f.t < startT - 0.001)) used.unshift(frames.filter((f) => f.t < startT - 0.001).at(-1));
@@ -227,8 +243,8 @@ export class Recorder {
     const mp4 = path.join(publicDir, `${id}.mp4`);
     const jpg = path.join(publicDir, `${id}.jpg`);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${this.dir}/concat.txt`,
-      '-vf', 'fps=30,scale=1600:900:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-profile:v', 'high',
-      '-preset', 'slow', '-crf', '28', '-movflags', '+faststart', '-an', mp4]);
+      '-vf', `scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,fps=30,scale=${OUT_W}:${OUT_H}:flags=lanczos,format=yuv420p`, '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-profile:v', 'high',
+      '-preset', 'slow', '-crf', '26', '-movflags', '+faststart', '-an', mp4]);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', mp4, '-frames:v', '1', '-q:v', '4', jpg]);
     const duration = +(used.at(-1).t - startT).toFixed(2);
     const timeline = this.marks.map((m) => ({ n: m.n, label: m.label, start: +(m.wall + offset - startT).toFixed(2) }));
@@ -248,7 +264,7 @@ export async function record({ id, base, setup, run, startCursor, publicDir, wor
   const dir = path.join(workDir, id);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(`${dir}/frames`, { recursive: true });
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch({ channel: 'chrome', args: [`--force-device-scale-factor=${SCALE}`] });
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
   await ctx.addInitScript(OVERLAY_INIT);
   await ctx.addInitScript(installCallout);

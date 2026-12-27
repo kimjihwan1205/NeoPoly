@@ -17,7 +17,7 @@ PLAYWRIGHT_MODULE=/path/to/node_modules/playwright/index.mjs node ch1-references
 ```
 
 - 인자: `[주소=http://localhost:3000/] [영상 저장 폴더=public/onboarding] [작업 폴더=./out]`
-- 출력: `<id>.mp4`(H.264, 1600×900, 30fps), `<id>.jpg`(첫 장면 포스터), `out/<id>/timeline.json`(동작 시작 시각)
+- 출력: `<id>.mp4`(H.264, 2560×1440, 30fps), `<id>.jpg`(첫 장면 포스터), `out/<id>/timeline.json`(동작 시작 시각)
 - 녹화 후 `timeline.json`의 `start` 값과 영상 길이를 `src/onboarding.ts`의 `actions`·`seconds`에 옮기고 `npx tsx --test src/onboarding.test.ts`로 확인합니다.
 
 ## 동작 규칙 (`recorder.mjs`)
