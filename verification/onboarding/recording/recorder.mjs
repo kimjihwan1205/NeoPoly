@@ -41,15 +41,15 @@ const OVERLAY_INIT = () => {
       </div>
       <div id="ov-ring" style="position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;border:3px solid #1BFF07;opacity:0;"></div>
       <div id="ov-cap" style="position:absolute;left:50%;bottom:28px;display:none;align-items:center;gap:10px;padding:12px 22px;border-radius:12px;border:1.5px solid #1BFF07;background:rgba(238,255,241,.86);color:#020F01;font:700 20px/1.2 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);white-space:nowrap;transform:translateX(-50%);"></div>
-      <svg id="ov-cursor" width="30" height="30" viewBox="0 0 24 24" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))">
-        <path d="M3 2 L3 19.5 L7.6 15.4 L10.6 22 L13.6 20.7 L10.7 14.2 L16.8 14.2 Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/>
+      <svg id="ov-cursor" width="36" height="36" viewBox="0 0 24 24" style="position:absolute;left:0;top:0;overflow:visible;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))">
+        <path d="M3 2 L9.4 19 L12.2 11.4 L19.8 8.6 Z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/>
       </svg>`;
     document.documentElement.appendChild(root);
     const $ = (id) => root.querySelector(id);
     const cursor = $('#ov-cursor'), ghost = $('#ov-ghost'), cap = $('#ov-cap'), ring = $('#ov-ring');
     window.__ov = {
       move(x, y) {
-        cursor.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
+        cursor.style.transform = `translate(${x - 4.5}px, ${y - 3}px)`;
         ghost.style.transform = `translate(${x + 12}px, ${y + 14}px)`;
       },
       ghost(src) {

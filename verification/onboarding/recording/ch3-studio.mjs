@@ -1,4 +1,4 @@
-// Chapter 3 · AI Studio: Full Workflow from board references to the sample 3D model.
+// Chapter 3 · AI Studio: choose a way to start, then go from board references to the sample 3D model.
 import { record, cliArgs } from './recorder.mjs';
 
 const { base, publicDir, workDir } = cliArgs(import.meta.url);
@@ -18,8 +18,20 @@ const result = await record({
       await btn(/^Full Workflow/, false).first().waitFor();
       await rec.pause(400);
     });
-    await rec.step(2, 'Full Workflow 시작', async () => {
-      await rec.clickOn(btn(/^Full Workflow/, false), { at: [0.3, 0.3], ms: 750, after: 300 });
+    await rec.step(2, '원하는 방식 선택', async () => {
+      // Outline all three ways to start and pass over each, so the clip does not single one out.
+      const cards = await page.locator('.np-studio-workflow-card').evaluateAll((els) => els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }));
+      const last = cards.at(-1);
+      await rec.callout({ x: cards[0].x, y: cards[0].y, width: last.x + last.width - cards[0].x, height: cards[0].height },
+        { side: 'below', shape: 'rect', read: true });
+      for (const c of [...cards].reverse()) {
+        await rec.glide(c.x + c.width * 0.45, c.y + c.height * 0.55, 700);
+        await rec.pause(300);
+      }
+      await rec.clickOn(cards[0], { quiet: true, at: [0.45, 0.55], ms: 60, hold: 200, after: 300 });
       await btn('풀 워크플로우 소개 닫기').waitFor();
       await rec.pause(500);
     });
