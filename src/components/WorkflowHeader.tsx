@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { ResumedProjectContext } from "../projectResume";
 import type {
   WorkflowProgressSection,
   WorkflowProgressStep,
@@ -21,9 +22,17 @@ export default function WorkflowHeader({
   actions,
   className = "",
 }: WorkflowHeaderProps) {
+  const resumed = useContext(ResumedProjectContext);
+  // The prompt holds the project's own text and references; later stages show prepared samples.
+  const isSample = resumed && !resumed.hasOwnResults && currentStep !== "prompt";
+  const resumedLabel = resumed && (
+    <p className="truncate text-[12px] leading-[18px] text-neutral-400">
+      {resumed.name}{isSample && " · 결과는 시연용 샘플"}
+    </p>
+  );
   return (
     <header className={`${WORKFLOW_HEADER_CLASS} ${className}`}>
-      <div className="min-w-0">
+      <div className={`min-w-0 ${typeof title === "string" ? "" : "flex items-center gap-4"}`}>
         {typeof title === "string" ? (
           <h1 className="truncate text-[22px] font-medium tracking-tight text-white">
             {title}
@@ -31,6 +40,7 @@ export default function WorkflowHeader({
         ) : (
           title
         )}
+        {typeof title === "string" ? resumedLabel : resumedLabel && <div className="hidden min-w-0 sm:block">{resumedLabel}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-3">
         {actions}

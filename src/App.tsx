@@ -24,6 +24,7 @@ import ReferencePage, {
   type ReferenceAIGroup,
 } from './components/ReferencePage';
 import ProjectPage, { DEFAULT_PROJECTS } from './components/ProjectPage';
+import { readResumedProject, ResumedProjectContext, writeResumedProject, type ResumedProject } from './projectResume';
 import NotesPage, { NOTES, type NoteItem } from './components/NotesPage';
 import NoteEditorPage from './components/NoteEditorPage';
 import QuickNoteDialog from './components/QuickNoteDialog';
@@ -5325,6 +5326,7 @@ export default function App() {
   });
   
   const [currentPage, setCurrentPage] = useState<PageType>(() => parseAppRoute(window.location.hash, readSavedProductId()).page);
+  const [resumedProject, setResumedProject] = useState<ResumedProject | null>(() => readResumedProject(window.sessionStorage));
   const [visitedModelingWorkflowPages, setVisitedModelingWorkflowPages] = useState<Set<PageType>>(
     () => new Set(isPersistentModelingWorkflowPage(currentPage) ? [currentPage] : []),
   );
@@ -5695,6 +5697,18 @@ export default function App() {
     setCurrentPage('note-editor');
   };
 
+  const changeResumedProject = (project: ResumedProject | null) => {
+    writeResumedProject(window.sessionStorage, project);
+    setResumedProject(project);
+    // Kept-alive stage pages still hold the previous project's state.
+    setVisitedModelingWorkflowPages(new Set());
+  };
+
+  // Leaving the workflow ends the continued project; its name must not follow another one.
+  useEffect(() => {
+    if (resumedProject && ['studio', 'projects', 'full_workflow'].includes(currentPage)) changeResumedProject(null);
+  }, [currentPage, resumedProject]);
+
   const navigateModelingWorkflow = (page: string) => {
     const nextPage = page as PageType;
     if (isPersistentModelingWorkflowPage(nextPage)) {
@@ -5720,6 +5734,7 @@ export default function App() {
   };
 
   return (
+    <ResumedProjectContext.Provider value={resumedProject}>
     <div className="flex min-h-dvh flex-col bg-bg-dark font-sans selection:bg-brand-primary/30 scroll-smooth">
       {storageError && <div role="alert" className="fixed inset-x-3 top-3 z-[500] mx-auto flex max-w-[600px] items-center gap-3 rounded-lg border border-red-400 bg-surface-primary p-4 text-[14px] text-text-primary shadow-sm">
         <span className="flex-1">변경 사항을 저장하지 못했습니다. 브라우저 저장 공간 또는 저장 허용 설정을 확인해 주세요.</span>
@@ -5793,9 +5808,9 @@ export default function App() {
       ) : currentPage === 'support' ? (
         <SupportPage />
       ) : currentPage === 'full_workflow' ? (
-        <FullWorkflowPage onNavigate={navigateModelingWorkflow} showIntroOverlay={true} />
+        <FullWorkflowPage onNavigate={navigateModelingWorkflow} onResumeProject={changeResumedProject} showIntroOverlay={true} />
       ) : currentPage === 'full_workflow_chat' ? (
-        <FullWorkflowPage onNavigate={navigateModelingWorkflow} showIntroOverlay={false} />
+        <FullWorkflowPage onNavigate={navigateModelingWorkflow} onResumeProject={changeResumedProject} showIntroOverlay={false} />
       ) : (
         <main className="flex-1 pb-32 bg-bg-dark">
           <Hero onNavigate={(page) => setCurrentPage(page as PageType)} />
@@ -6178,5 +6193,6 @@ export default function App() {
       
       {currentPage === 'home' && <ScrollToTopButton />}
     </div>
+    </ResumedProjectContext.Provider>
   );
 }

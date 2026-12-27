@@ -902,7 +902,7 @@ export default function ReferencePage({
           )}
 
           {viewMode === "grid" ? (
-          <div className="grid grid-cols-1 gap-4 [grid-auto-flow:dense] [grid-auto-rows:8px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 ${isPopup ? "" : "[grid-auto-flow:dense] [grid-auto-rows:8px]"}`}>
             {ungroupedAssets.map((asset, index) => {
               const profile = MASONRY_PROFILES[(asset.id * 3 + index * 7) % MASONRY_PROFILES.length];
               return (
@@ -1426,8 +1426,9 @@ function ReferenceCard({
         event.preventDefault();
         onClick();
       }}
-      style={{ gridRowEnd: `span ${rowSpan}` }}
-      className={`np-dark-media np-reference-card group relative h-full min-h-[180px] w-full cursor-pointer overflow-hidden rounded-lg text-left shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition ${
+      // Picking in a dialog needs the whole image in view, so those cards are even and uncropped.
+      style={isPopup ? undefined : { gridRowEnd: `span ${rowSpan}` }}
+      className={`np-dark-media np-reference-card group relative ${isPopup ? "aspect-[8/5]" : "h-full min-h-[180px]"} w-full cursor-pointer overflow-hidden rounded-lg text-left shadow-[0_4px_16px_rgba(0,0,0,0.2)] transition ${
         isSelected
           ? "np-reference-card-selected border-2 border-brand-primary shadow-[0_0_20px_rgba(224,161,46,0.15)]"
           : "np-reference-card-idle border border-[#1F2329] hover:border-brand-primary/40"
@@ -1438,8 +1439,8 @@ function ReferenceCard({
           referrerPolicy="no-referrer"
           src={asset.image}
           alt={asset.title}
-          className="np-reference-image h-full w-full object-cover"
-          style={{ objectPosition }}
+          className={`np-reference-image h-full w-full ${isPopup ? "object-contain" : "object-cover"}`}
+          style={isPopup ? undefined : { objectPosition }}
         />
         <span aria-hidden="true" className="np-reference-light-veil pointer-events-none absolute inset-0" />
       </div>

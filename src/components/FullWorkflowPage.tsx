@@ -1,13 +1,11 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useContext } from "react";
 import {
   Plus,
   MoreHorizontal,
   HelpCircle,
-  User,
   Sparkles,
   ChevronRight,
   Copy,
-  ArrowUp,
   Image as ImageIcon,
   FolderOpen,
   FolderPlus,
@@ -39,18 +37,53 @@ import { motion, AnimatePresence } from "framer-motion";
 import FullWorkflowIntroPage from "./FullWorkflowIntroPage";
 import ReferencePage from "./ReferencePage";
 import NotesPage, { NOTES, type NoteItem } from "./NotesPage";
-import ProjectPage from "./ProjectPage";
+import { loadProjects, type Project } from "./ProjectPage";
+import ProjectResumeDialog from "./ProjectResumeDialog";
+import PromptAssistantChat, { type PromptMessage } from "./PromptAssistantChat";
 import NewProjectModal from "./NewProjectModal";
 import WorkflowHeader from "./WorkflowHeader";
 import WorkflowSidebarHeader from "./WorkflowSidebarHeader";
 import LoadingIndicator from "./LoadingIndicator";
 import {
+  MODEL_GENERATION_REQUEST_KEY,
   requestModelGeneration,
   requestTurnaroundFlow,
   resolveImageWorkflowNextStep,
 } from "../workflowState";
 import { startImageGenerationLoading } from "../imageGenerationLoading";
+import { TURNAROUND_MODULE_SESSION_KEY } from "../turnaroundModuleSession";
+import {
+  buildResumePrompt,
+  buildResumeReferences,
+  getResumeTarget,
+  hasPreparedResults,
+  ResumedProjectContext,
+  type ResumedProject,
+} from "../projectResume";
+import {
+  answerPrompt,
+  askTopic,
+  nextTopic,
+  promptAddition,
+  PROMPT_TOPICS,
+  type PromptTopic,
+} from "../promptAssistant";
+import { readJSON, writeJSON } from "../localStore";
 import { ASSETS } from "../App";
+
+/** Conversation and prompt kept while the later stages are open, so "이전" returns to the same work. */
+const PROMPT_SESSION_KEY = "neopoly:prompt-session";
+
+interface PromptSession {
+  projectId: number | null;
+  messages: PromptMessage[];
+  prompt: string;
+  filled: PromptTopic[];
+  references: number[];
+  importedReferences: Array<{ id: number; title: string; image: string }>;
+}
+
+const timeNow = () => new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
 const COLORS = {
   bg: "#050505",
@@ -131,21 +164,6 @@ const PROJECTS = [
   },
 ];
 
-type ChipData = {
-  label: string;
-  image?: string;
-  isSelected?: boolean;
-  isCustom?: boolean;
-};
-
-type MessageInfo = {
-  id: string;
-  role: "assistant" | "user";
-  content: React.ReactNode;
-  time: string;
-  chips?: ChipData[];
-};
-
 type ImageEditPoint = {
   x: number;
   y: number;
@@ -158,118 +176,6 @@ type GeneratedImageHistoryVersion = {
   selection: ImageEditPoint[];
 };
 
-const INITIAL_MESSAGES: MessageInfo[] = [
-  {
-    id: "1",
-    role: "assistant",
-    content: "안녕하세요! 어떤 이미지를 만들고 싶으신가요?",
-    time: "오후 2:30",
-  },
-  {
-    id: "2",
-    role: "user",
-    content: "숲 속에 있는 오래된 나무 오두막을 만들고 싶어.",
-    time: "오후 2:30",
-  },
-  {
-    id: "3",
-    role: "assistant",
-    content: (
-      <>
-        좋아요! 더 구체적인 이미지를 만들기 위해 몇 가지를 여쭤볼게요.
-        <br />
-        원하는 분위기는 어떤 느낌인가요?
-      </>
-    ),
-    time: "오후 2:31",
-    chips: [
-      {
-        label: "따뜻하고 아늑한",
-        isSelected: true,
-      },
-      { label: "신비롭고 몽환적인" },
-      { label: "어둡고 으스스한" },
-      { label: "자연적이고 평화로운" },
-      { label: "기타 직접 입력", isCustom: true },
-    ],
-  },
-  {
-    id: "4",
-    role: "user",
-    content: "따뜻하고 아늑한 느낌이 좋아.",
-    time: "오후 2:31",
-  },
-  {
-    id: "5",
-    role: "assistant",
-    content: "이해했어요! 오두막의 스타일은 어떤 느낌을 원하시나요?",
-    time: "오후 2:32",
-    chips: [
-      {
-        label: "통나무 오두막",
-        isSelected: true,
-      },
-      { label: "목조 주택" },
-      { label: "조립식 / 판잣집" },
-      { label: "판타지 스타일" },
-      { label: "기타 직접 입력", isCustom: true },
-    ],
-  },
-  {
-    id: "6",
-    role: "user",
-    content: "통나무 오두막으로 할게.",
-    time: "오후 2:32",
-  },
-  {
-    id: "7",
-    role: "assistant",
-    content: "좋아요! 추가로 포함하고 싶은 요소가 있나요? (선택)",
-    time: "오후 2:32",
-    chips: [
-      { label: "연못 / 개울" },
-      { label: "난로 / 연기" },
-      { label: "등불 / 조명" },
-      { label: "작은 텃밭" },
-      { label: "나무 울타리" },
-      { label: "돌담" },
-      { label: "가구 / 소품" },
-      { label: "안개 / 구름" },
-      { label: "꽃 / 식물" },
-      { label: "없음" },
-      { label: "직접 입력", isCustom: true },
-    ],
-  },
-];
-
-const ORC_MESSAGES: MessageInfo[] = [
-  {
-    id: "orc-1",
-    role: "assistant",
-    content: "오크 전사 노트를 불러왔어요. 정면 전신, 45도, 측면, 후면 뷰와 장비 파츠를 기준으로 3D 모델링에 바로 이어질 수 있는 제작 시안을 구성할게요.",
-    time: "오후 2:30",
-  },
-  {
-    id: "orc-2",
-    role: "user",
-    content: "녹색 피부의 강인한 오크 전사를 만들고 싶어. 어깨 갑옷, 팔 보호구, 해골 벨트, 큰 목재 무기가 잘 보였으면 좋겠어.",
-    time: "오후 2:31",
-  },
-  {
-    id: "orc-3",
-    role: "assistant",
-    content: "좋아요. 캐릭터 실루엣은 넓은 어깨와 묵직한 체형으로 유지하고, 장비는 어깨 갑옷, 스파이크 팔 보호구, 해골 벨트, 목재 무기가 분리해서 읽히도록 프롬프트를 정리했습니다.",
-    time: "오후 2:32",
-    chips: [
-      { label: "오크 전사", isSelected: true },
-      { label: "장비 분리" },
-      { label: "정면 전신" },
-      { label: "턴어라운드" },
-      { label: "게임용 모델링" },
-    ],
-  },
-];
-
 function StatusDot({ color }: { color: string }) {
   return (
     <span
@@ -281,15 +187,22 @@ function StatusDot({ color }: { color: string }) {
 
 export default function FullWorkflowPage({
   onNavigate,
+  onResumeProject,
   showIntroOverlay,
 }: {
   onNavigate?: (page: string) => void;
+  /** The project being continued, or null when a new one starts. */
+  onResumeProject?: (project: ResumedProject | null) => void;
   showIntroOverlay?: boolean;
 }) {
+  const resumedProject = useContext(ResumedProjectContext);
   const [projects, setProjects] = useState(PROJECTS);
   const [activeProject, setActiveProject] = useState<number | null>(null);
-  const [messages, setMessages] = useState<MessageInfo[]>(INITIAL_MESSAGES);
-  const [inputValue, setInputValue] = useState("");
+  const [messages, setMessages] = useState<PromptMessage[]>([]);
+  const [filledTopics, setFilledTopics] = useState<PromptTopic[]>([]);
+  const [isReplying, setIsReplying] = useState(false);
+  const [isWritingPrompt, setIsWritingPrompt] = useState(false);
+  const [isPromptCopied, setIsPromptCopied] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
   // The prompt box is contentEditable: React re-rendering its text on every keystroke moved the
   // caret to the start (typed text came out reversed). Write to the DOM only when the state
@@ -300,12 +213,69 @@ export default function FullWorkflowPage({
     },
     [promptDraft],
   );
+  const promptDraftRef = useRef(promptDraft);
+  promptDraftRef.current = promptDraft;
+  const replyTimer = useRef<number | undefined>(undefined);
+  const writingTimer = useRef<number | undefined>(undefined);
+  const unwrittenPrompt = useRef("");
+
+  /** Put the rest of a half-written phrase in at once (the user takes over, or moves on). */
+  const finishWritingPrompt = () => {
+    window.clearInterval(writingTimer.current);
+    const rest = unwrittenPrompt.current;
+    unwrittenPrompt.current = "";
+    setIsWritingPrompt(false);
+    if (rest) setPromptDraft((prev) => prev + rest);
+    return promptDraftRef.current + rest;
+  };
+
+  /** Write a phrase into the prompt letter by letter, so the answer visibly becomes the prompt. */
+  const writeToPrompt = (phrase: string) => {
+    const addition = promptAddition(finishWritingPrompt(), phrase);
+    if (!addition) return;
+    setHasUnsavedChanges(true);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setPromptDraft((prev) => prev + addition);
+      return;
+    }
+    unwrittenPrompt.current = addition;
+    setIsWritingPrompt(true);
+    writingTimer.current = window.setInterval(() => {
+      const next = unwrittenPrompt.current[0];
+      unwrittenPrompt.current = unwrittenPrompt.current.slice(1);
+      if (next) setPromptDraft((prev) => prev + next);
+      if (!unwrittenPrompt.current) {
+        window.clearInterval(writingTimer.current);
+        setIsWritingPrompt(false);
+      }
+    }, 38);
+  };
+
+  useEffect(() => () => {
+    window.clearTimeout(replyTimer.current);
+    window.clearInterval(writingTimer.current);
+  }, []);
+
+  /** Open the helper with what is already known, asking about the first missing topic. */
+  const startConversation = (intro: string, prompt = "", filled: PromptTopic[] = []) => {
+    window.clearTimeout(replyTimer.current);
+    window.clearInterval(writingTimer.current);
+    unwrittenPrompt.current = "";
+    setIsReplying(false);
+    setIsWritingPrompt(false);
+    setPromptDraft(prompt);
+    setFilledTopics(filled);
+    const question = askTopic(nextTopic(filled), prompt);
+    setMessages([
+      { id: "start", role: "assistant", content: `${intro} ${question.message}`, time: timeNow(), options: question.options },
+    ]);
+  };
+
   const [isBoardPopupOpen, setIsBoardPopupOpen] = useState(false);
   const [boardPopupView, setBoardPopupView] = useState<"notes" | "references">("notes");
   const [boardSelectedNotes, setBoardSelectedNotes] = useState<number[]>([]);
   const [boardSelectedReferences, setBoardSelectedReferences] = useState<number[]>([]);
   const [isProjectPopupOpen, setIsProjectPopupOpen] = useState(false);
-  const [chatInputImages, setChatInputImages] = useState<number[]>([]);
   const [selectedReferences, setSelectedReferences] = useState<number[]>([]);
   const [refTags, setRefTags] = useState<Record<number, string[]>>({});
   const [editingTagId, setEditingTagId] = useState<number | null>(null);
@@ -325,7 +295,6 @@ export default function FullWorkflowPage({
   };
 
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const [stagedNotes, setStagedNotes] = useState<number[]>([]);
   const [stagedReferences, setStagedReferences] = useState<number[]>([]);
@@ -442,6 +411,33 @@ export default function FullWorkflowPage({
       returnState = {};
     }
 
+    setWorkflowStep("image-generation");
+    setRightPanelMode("prompt");
+    setHasGeneratedImages(true);
+    setHasReturnedFromGeneratedStep(true);
+    setHasUnsavedChanges(false);
+    setSelectedGridImage(returnState.selectedGridImage ?? 0);
+    setIsTurnaroundSelected(returnState.isTurnaroundSelected ?? true);
+    setIsModularSelected(returnState.isModularSelected ?? false);
+
+    const session = readJSON<PromptSession | null>(PROMPT_SESSION_KEY, null, window.sessionStorage);
+    if (session && session.projectId === (resumedProject?.id ?? null)) {
+      setActiveProject(session.projectId ?? Date.now());
+      setMessages(session.messages);
+      setPromptDraft(session.prompt);
+      setFilledTopics(session.filled);
+      setImportedNoteReferences(session.importedReferences);
+      setSelectedReferences(session.references);
+      setIsOrcWorkflow(returnState.isOrcWorkflow ?? true);
+      return;
+    }
+
+    const resumed = resumedProject && loadProjects().find((project) => project.id === resumedProject.id);
+    if (resumed) {
+      fillFromProject(resumed);
+      return;
+    }
+
     const restoredProjectId = Date.now();
     const shouldUseOrcWorkflow = returnState.isOrcWorkflow ?? true;
 
@@ -457,22 +453,15 @@ export default function FullWorkflowPage({
       ...prev,
     ]);
     setActiveProject(restoredProjectId);
-    setMessages(shouldUseOrcWorkflow ? ORC_MESSAGES : INITIAL_MESSAGES);
-    setPromptDraft(
+    startConversation(
+      "이전 작업을 불러왔어요.",
       shouldUseOrcWorkflow
         ? "강인한 오크 전사 캐릭터. 초록 피부, 무거운 가죽과 금속 장비, 나무 몽둥이, 게임용 3D 모델링에 적합한 선명한 실루엣."
         : "",
+      shouldUseOrcWorkflow ? ["subject", "detail"] : [],
     );
     setSelectedReferences(shouldUseOrcWorkflow ? ORC_WORKFLOW_REFERENCE_IDS : []);
     setIsOrcWorkflow(shouldUseOrcWorkflow);
-    setWorkflowStep("image-generation");
-    setRightPanelMode("prompt");
-    setHasGeneratedImages(true);
-    setHasReturnedFromGeneratedStep(true);
-    setHasUnsavedChanges(false);
-    setSelectedGridImage(returnState.selectedGridImage ?? 0);
-    setIsTurnaroundSelected(returnState.isTurnaroundSelected ?? true);
-    setIsModularSelected(returnState.isModularSelected ?? false);
   }, []);
 
   const handleGeneratedImageSelect = (imageIndex: number) => {
@@ -609,8 +598,21 @@ export default function FullWorkflowPage({
     setIsModularSelected((current) => !current);
   };
 
+  const savePromptSession = () => {
+    const session: PromptSession = {
+      projectId: resumedProject?.id ?? null,
+      messages,
+      prompt: promptDraft,
+      filled: filledTopics,
+      references: selectedReferences,
+      importedReferences: importedNoteReferences,
+    };
+    writeJSON(PROMPT_SESSION_KEY, session, window.sessionStorage);
+  };
+
   const handleDirectModeling = () => {
     if (!hasSelectedGeneratedImage) return;
+    savePromptSession();
     if (typeof window !== "undefined") {
       requestModelGeneration(window.sessionStorage, "direct");
     }
@@ -619,6 +621,7 @@ export default function FullWorkflowPage({
 
   const handleRefineSelectedSettings = () => {
     if (!hasSelectedGeneratedImage) return;
+    savePromptSession();
     const nextStep = resolveImageWorkflowNextStep(
       isTurnaroundSelected,
       isModularSelected,
@@ -678,23 +681,76 @@ export default function FullWorkflowPage({
     const noteReferenceIds = noteReferences.map((asset) => asset.id);
     const hasOrcNote = selectedNotes.some(noteIsOrcRelated);
 
-    setPromptDraft((prev) => [prev.trim(), notePrompt].filter(Boolean).join("\n\n"));
+    setPromptDraft([finishWritingPrompt().trim(), notePrompt].filter(Boolean).join("\n\n"));
+    const filled = PROMPT_TOPICS.map((topic) => topic.id).filter((id) => filledTopics.includes(id) || id === "subject" || id === "detail");
+    const question = askTopic(nextTopic(filled), notePrompt);
+    setFilledTopics(filled);
+    setMessages((prev) => [
+      ...prev,
+      { id: `note-${Date.now()}`, role: "assistant", content: `노트 내용을 프롬프트에 넣었어요. ${question.message}`, time: timeNow(), options: question.options },
+    ]);
     setImportedNoteReferences((prev) => {
       const nextByImage = new Map([...prev, ...noteReferences].map((asset) => [asset.image, asset]));
       return Array.from(nextByImage.values());
     });
     setSelectedReferences((prev) => Array.from(new Set([...prev, ...noteReferenceIds])));
-    if (hasOrcNote) {
-      setIsOrcWorkflow(true);
-      setMessages(ORC_MESSAGES);
-    }
+    if (hasOrcNote) setIsOrcWorkflow(true);
     setHasUnsavedChanges(true);
+  };
+
+  /** Load a saved project's own text and images into the prompt step. */
+  const fillFromProject = (project: Project) => {
+    const references = buildResumeReferences(project);
+    setActiveProject(project.id);
+    startConversation(
+      `${project.name} 프로젝트를 불러왔어요. 저장된 설명과 레퍼런스를 넣어 두었습니다.`,
+      buildResumePrompt(project),
+      ["subject", "detail"],
+    );
+    setImportedNoteReferences(references);
+    setSelectedReferences(references.map((reference) => reference.id));
+    setIsOrcWorkflow(hasPreparedResults(project));
+  };
+
+  const handleResumeProject = (project: Project) => {
+    const target = getResumeTarget(project.status);
+    setIsProjectPopupOpen(false);
+    onResumeProject?.({
+      id: project.id,
+      name: project.name,
+      hasOwnResults: hasPreparedResults(project),
+      modelingStep: target.page === "modeling_generation" ? target.step : "generate",
+    });
+
+    if (target.page === "full_workflow_chat") {
+      fillFromProject(project);
+      setWorkflowStep("prompt");
+      setRightPanelMode("prompt");
+      setHasGeneratedImages(false);
+      setHasReturnedFromGeneratedStep(false);
+      setHasUnsavedChanges(false);
+      return;
+    }
+
+    // Leftovers from another project must not open here.
+    window.sessionStorage.removeItem(TURNAROUND_MODULE_SESSION_KEY);
+    window.sessionStorage.removeItem(MODEL_GENERATION_REQUEST_KEY);
+    const startTab = target.page === "turnaround" ? target.tab : "turnaround";
+    requestTurnaroundFlow(window.sessionStorage, {
+      startTab,
+      isTurnaroundSelected: true,
+      isModularSelected: target.page === "modeling_generation" || startTab === "modular",
+      selectedGridImage: 0,
+      isOrcWorkflow: hasPreparedResults(project),
+    });
+    onNavigate?.(target.page);
   };
 
   const handleStartProjectWithAssets = (
     noteIds = stagedNotes,
     referenceIds = stagedReferences,
   ) => {
+    onResumeProject?.(null);
     const selectedNotes = getSelectedNotes(noteIds);
     const hasOrcNote = selectedNotes.some(noteIsOrcRelated);
     const notePrompt = buildPromptFromNotes(noteIds);
@@ -723,8 +779,13 @@ export default function FullWorkflowPage({
 
     setProjects((prev) => [newProject, ...prev]);
     setActiveProject(newProjectId);
-    setMessages(hasOrcNote ? ORC_MESSAGES : []);
-    setPromptDraft(notePrompt);
+    startConversation(
+      notePrompt
+        ? "노트 내용을 프롬프트에 넣었어요."
+        : `레퍼런스 ${mergedRefIds.length}장을 가져왔어요.`,
+      notePrompt,
+      notePrompt ? ["subject", "detail"] : [],
+    );
     setIsOrcWorkflow(hasOrcNote);
     setWorkflowStep("prompt");
     setRightPanelMode("prompt");
@@ -736,12 +797,12 @@ export default function FullWorkflowPage({
   };
 
   const handleStartEmptyProject = () => {
+    onResumeProject?.(null);
     setSelectedReferences([]);
     setImportedNoteReferences([]);
     setStagedNotes([]);
     setStagedReferences([]);
     setIsOrcWorkflow(false);
-    setPromptDraft("");
 
     const newProjectId = Date.now();
     const newProject = {
@@ -755,14 +816,22 @@ export default function FullWorkflowPage({
 
     setProjects((prev) => [newProject, ...prev]);
     setActiveProject(newProjectId);
-    setMessages([]);
+    startConversation("대화로 이미지 프롬프트를 함께 써 볼게요.");
     setHasGeneratedImages(false);
     setHasReturnedFromGeneratedStep(false);
     setHasUnsavedChanges(false);
   };
 
+  const returnToPrompt = () => {
+    setWorkflowStep("prompt");
+    setRightPanelMode("prompt");
+    setHasReturnedFromGeneratedStep(true);
+    setHasUnsavedChanges(false);
+  };
+
   const handleGenerateImage = () => {
     if (isGeneratingInitialImages) return;
+    finishWritingPrompt();
     setWorkflowStep("image-generation");
     startImageGenerationLoading({
       setLoading: setIsGeneratingInitialImages,
@@ -777,51 +846,36 @@ export default function FullWorkflowPage({
     });
   };
 
-  const scrollToBottom = () => {
-    setTimeout(() => {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, 100);
+  const handleSend = (text: string) => {
+    if (isReplying) return;
+    setMessages((prev) => [...prev, { id: `user-${Date.now()}`, role: "user", content: text, time: timeNow() }]);
+    setIsReplying(true);
+    replyTimer.current = window.setTimeout(() => {
+      const reply = answerPrompt(text, nextTopic(filledTopics), filledTopics, promptDraftRef.current + unwrittenPrompt.current);
+      setIsReplying(false);
+      setFilledTopics(reply.filled);
+      setMessages((prev) => [
+        ...prev,
+        { id: `assistant-${Date.now()}`, role: "assistant", content: reply.message, time: timeNow(), options: reply.options },
+      ]);
+      writeToPrompt(reply.phrase);
+    }, 700);
   };
 
-  const handleSend = () => {
-    if (!inputValue.trim()) return;
-
-    const now = new Date();
-    const timeString = now
-      .toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })
-      .replace("AM", "오전")
-      .replace("PM", "오후");
-
-    const newMessage: MessageInfo = {
-      id: Date.now().toString(),
-      role: "user",
-      content: inputValue.trim(),
-      time: timeString,
-    };
-
-    setMessages((prev) => [...prev, newMessage]);
-    setInputValue("");
-    setHasUnsavedChanges(true);
-    scrollToBottom();
-
-    // 심플한 자동 응답
-    setTimeout(() => {
-      const aiResponse: MessageInfo = {
-        id: (Date.now() + 1).toString(),
-        role: "assistant",
-        content:
-          "말씀하신 내용을 추가 요소로 반영하겠습니다. 오른쪽 프롬프트를 확인해주세요!",
-        time: timeString,
-      };
-      setMessages((prev) => [...prev, aiResponse]);
-      scrollToBottom();
-    }, 1000);
+  const openReferencePopup = () => {
+    setBoardPopupView("references");
+    setBoardSelectedNotes([]);
+    setBoardSelectedReferences([]);
+    setIsBoardPopupOpen(true);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      handleSend();
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(promptDraft);
+      setIsPromptCopied(true);
+      window.setTimeout(() => setIsPromptCopied(false), 1600);
+    } catch {
+      setIsPromptCopied(false);
     }
   };
 
@@ -981,156 +1035,17 @@ export default function FullWorkflowPage({
                 <>
                   {/* Main Top Header */}
                   <WorkflowHeader
-                    title="프롬프트 작성"
+                    title="프롬프트 도우미"
                     section="image"
                     currentStep="prompt"
                   />
 
-                  {/* Chat Area */}
-                  <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 pb-4 custom-scrollbar sm:px-6 lg:gap-8 lg:px-8">
-                    {messages.map((msg) => {
-                  if (msg.role === "assistant") {
-                    return (
-                      <div key={msg.id} className="flex gap-4 max-w-[85%]">
-                        <div className="w-9 h-9 rounded-full bg-[#141518] border border-[#2A2E36] flex items-center justify-center shrink-0">
-                          <Sparkles className="w-5 h-5 text-brand-primary" />
-                        </div>
-                        <div className="flex flex-col gap-1.5 items-start">
-                          <div className="bg-[#141518] border border-[#1F2329] rounded-2xl rounded-tl-sm px-5 py-4 text-[15px] text-neutral-100 leading-[1.65] font-medium">
-                            {msg.content}
-                          </div>
-
-                          {msg.chips && (
-                            <div className="flex flex-wrap gap-2 mt-1">
-                              {msg.chips.map((chip, i) => {
-                                if (chip.isCustom) {
-                                  return (
-                                    <button
-                                      key={i}
-                                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#1F2329] bg-[#0A0B0D] hover:bg-[#141518] text-neutral-300 text-[14px] transition-colors"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                      {chip.label}
-                                    </button>
-                                  );
-                                }
-
-                                if (chip.isSelected) {
-                                  return (
-                                    <button
-                                      key={i}
-                                      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-brand-primary bg-brand-primary/10 text-neutral-100 text-[14px] transition-colors"
-                                    >
-                                      {chip.label}
-                                    </button>
-                                  );
-                                }
-
-                                return (
-                                  <button
-                                    key={i}
-                                    className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#1F2329] bg-[#0A0B0D] hover:bg-[#141518] text-neutral-300 text-[14px] transition-colors"
-                                  >
-                                    {chip.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                          {!msg.chips && (
-                            <span className="text-[14px] text-neutral-400 ml-2">
-                              {msg.time}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  } else {
-                    return (
-                      <div
-                        key={msg.id}
-                        className="flex gap-4 max-w-[85%] self-end flex-row-reverse mt-2"
-                      >
-                        <div className="w-9 h-9 rounded-full bg-[#141518] border border-[#2A2E36] flex items-center justify-center shrink-0">
-                          <User className="w-5 h-5 text-neutral-300" />
-                        </div>
-                        <div className="flex flex-col gap-1 items-end">
-                          <div className="bg-[#1C1E23] border border-[#2A2E36] rounded-2xl rounded-tr-sm px-5 py-4 text-[15px] text-neutral-100 font-medium tracking-tight leading-[1.55]">
-                            {msg.content}
-                          </div>
-                          <span className="text-[14px] text-neutral-400 mr-2">
-                            {msg.time}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  }
-                })}
-
-                {/* Removed Image Grid Block from Here */}
-                <div ref={chatEndRef} />
-              </div>
-
-              {/* Bottom Custom Input */}
-              <div className="px-8 pb-8 pt-4 shrink-0">
-                <div className="bg-[#0A0B0D] border border-[#2A2E36] rounded-2xl p-3 shadow-lg flex flex-col">
-                  {chatInputImages.length > 0 && (
-                    <div className="flex items-center gap-3 px-2 pb-3 mb-2 border-b border-[#1F2329] overflow-x-auto custom-scrollbar">
-                      {chatInputImages.map((id) => {
-                        const asset = ASSETS.find((a: any) => a.id === id);
-                        if (!asset) return null;
-                        return (
-                          <div
-                            key={id}
-                            className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-[#2A2E36]"
-                          >
-                            <img
-                              referrerPolicy="no-referrer"
-                              src={asset.image}
-                              alt=""
-                              className="w-full h-full object-cover"
-                            />
-                            <button
-                              onClick={() =>
-                                setChatInputImages((prev) =>
-                                  prev.filter((refId) => refId !== id),
-                                )
-                              }
-                              className="absolute top-1 right-1 w-4 h-4 bg-black/60 rounded-full flex items-center justify-center hover:bg-red-500 transition-colors"
-                            >
-                              <X className="w-3 h-3 text-white" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    placeholder="더 추가하고 싶은 내용이 있다면 자유롭게 입력하세요..."
-                    className="w-full bg-transparent border-none text-[15px] text-neutral-100 focus:outline-none px-2 py-1 placeholder:text-neutral-400"
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    onKeyDown={handleKeyDown}
+                  <PromptAssistantChat
+                    messages={messages}
+                    isReplying={isReplying}
+                    onSend={handleSend}
+                    onAddReference={openReferencePopup}
                   />
-                  <div className="flex items-center justify-between mt-3 px-2">
-                    <div className="flex items-center gap-3 text-neutral-300">
-                      <button className="hover:text-white transition-colors">
-                        <Plus className="w-5 h-5" />
-                      </button>
-                      <button className="hover:text-white transition-colors">
-                        <ImageIcon className="w-5 h-5" />
-                      </button>
-                    </div>
-                    <button
-                      onClick={handleSend}
-                      className="bg-brand-primary hover:bg-[#F0B43A] text-black rounded-full w-8 h-8 flex items-center justify-center transition-colors"
-                    >
-                      <ArrowUp className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
             </>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col bg-[#050505]">
@@ -1240,16 +1155,57 @@ export default function FullWorkflowPage({
                 {rightPanelMode === "prompt" ? (
                 <>
                   <WorkflowSidebarHeader
-                    title="프롬프트 설정"
+                    title="이미지 프롬프트"
                     action={
                       <span className="text-[14px] text-neutral-500">
                         레퍼런스 {selectedReferences.length}개
                       </span>
                     }
                   />
-                  <div className="flex-1 flex flex-col overflow-hidden p-6 gap-6 pb-0">
+                  <div className="flex-1 flex flex-col overflow-y-auto p-6 pb-0 gap-4">
+                    <section className="np-prompt-card flex min-h-[220px] flex-1 flex-col rounded-xl border border-[#1F2329] bg-[#0A0B0D] p-4" aria-label="이미지 프롬프트">
+                      <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+                        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] leading-[20px]" aria-label="채워진 항목">
+                          {PROMPT_TOPICS.map(({ id, label }) => {
+                            const filled = filledTopics.includes(id);
+                            return (
+                              <li key={id} className={`flex items-center gap-1 ${filled ? "text-neutral-100" : "text-neutral-500"}`}>
+                                {filled
+                                  ? <Check className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
+                                  : <span className="h-1.5 w-1.5 rounded-full bg-neutral-600" aria-hidden="true" />}
+                                {label}
+                                <span className="sr-only">{filled ? " 채움" : " 비어 있음"}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <button type="button" onClick={copyPrompt} disabled={!promptDraft} className="flex shrink-0 items-center gap-1.5 rounded-md border border-[#1F2329] px-2 py-1 text-[14px] text-neutral-300 transition-colors hover:text-white disabled:opacity-40">
+                          <Copy className="h-3 w-3" aria-hidden="true" /> {isPromptCopied ? "복사됨" : "복사"}
+                        </button>
+                      </div>
+                      <div className={`relative flex min-h-0 flex-1 flex-col rounded-lg border bg-[#141518] transition-colors ${isWritingPrompt ? "border-brand-primary" : "border-[#1F2329]"}`}>
+                        {!promptDraft && (
+                          <p className="pointer-events-none absolute left-3 right-3 top-3 text-[15px] leading-[1.65] text-neutral-500">대화한 내용이 여기에 프롬프트로 써집니다. 직접 고칠 수도 있어요.</p>
+                        )}
+                        <div
+                          role="textbox"
+                          aria-multiline="true"
+                          aria-label="이미지 프롬프트 내용"
+                          className="custom-scrollbar min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap p-3 text-[15px] font-medium leading-[1.65] text-neutral-100 focus:outline-none"
+                          contentEditable
+                          ref={syncPromptEditor}
+                          onFocus={finishWritingPrompt}
+                          onInput={(e) => {
+                            setPromptDraft(e.currentTarget.innerText);
+                            setHasUnsavedChanges(true);
+                          }}
+                        />
+                      </div>
+                      <p className="mt-2 shrink-0 text-right text-[13px] leading-[20px] text-neutral-400">{promptDraft.length} / 1500</p>
+                    </section>
+
                     {/* Selected Refs */}
-                    <div className="flex max-h-[45dvh] shrink-0 flex-col rounded-xl border border-[#1F2329] bg-[#0A0B0D] p-4">
+                    <div className="mb-5 flex max-h-[30dvh] shrink-0 flex-col rounded-xl border border-[#1F2329] bg-[#0A0B0D] p-4">
                       <div className="flex items-center justify-between mb-3 text-[14px] shrink-0">
                         <span className="text-neutral-100 font-bold">레퍼런스</span>
                         <span className="text-neutral-400">
@@ -1257,7 +1213,7 @@ export default function FullWorkflowPage({
                         </span>
                       </div>
                       <div className="overflow-y-auto scrollbar-hide flex-1 pb-1 pr-1">
-                        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
                           {selectedReferences.map((id, i) => {
                             const asset = getWorkflowReferenceAsset(id);
                             if (!asset) return null;
@@ -1352,7 +1308,7 @@ export default function FullWorkflowPage({
                           })}
                           <button
                             className="aspect-square rounded-lg border border-dashed border-[#2A2E36] flex flex-col items-center justify-center gap-1 hover:border-[#555A64] hover:bg-[#141518] transition-colors text-neutral-400"
-                            onClick={() => { setBoardPopupView("references"); setBoardSelectedNotes([]); setBoardSelectedReferences([]); setIsBoardPopupOpen(true); }}
+                            onClick={openReferencePopup}
                           >
                             <Plus className="w-4 h-4" />
                             <span className="text-[14px]">추가</span>
@@ -1360,30 +1316,6 @@ export default function FullWorkflowPage({
                         </div>
                       </div>
                     </div>
-
-                    {/* Prompt Preview */}
-                    <div className="rounded-xl border border-[#1F2329] bg-[#0A0B0D] p-5 flex flex-col flex-1 min-h-0 mb-6 shrink">
-                      <div className="flex items-center justify-between mb-3 text-[14px] shrink-0">
-                        <span className="text-neutral-100 font-bold">프롬프트</span>
-                        <button className="flex items-center gap-1.5 text-[14px] text-neutral-400 hover:text-white transition-colors border border-[#1F2329] rounded-md px-2 py-1">
-                          <Copy className="w-3 h-3" /> 복사
-                        </button>
-                      </div>
-
-                      <div
-                        className="flex-1 overflow-y-auto custom-scrollbar text-[15px] text-neutral-100 font-medium leading-[1.65] bg-[#141518] p-3 rounded-lg border border-[#1F2329] focus:outline-none"
-                        contentEditable
-                        ref={syncPromptEditor}
-                        onInput={(e) => {
-                          setPromptDraft(e.currentTarget.innerText);
-                          setHasUnsavedChanges(true);
-                        }}
-                      />
-
-                      <div className="mt-2 text-right text-[14px] text-neutral-400 shrink-0">
-                        {promptDraft.length} / 1500
-                      </div>
-                      </div>
                   </div>
 
                   <div className="shrink-0 p-6 pt-0 bg-[#050505]">
@@ -1682,28 +1614,18 @@ export default function FullWorkflowPage({
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[15px] font-medium text-neutral-100">프롬프트</h3>
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#2A2E36] text-[14px] text-neutral-400 hover:text-white hover:bg-[#141518] transition-colors">
+                      <button type="button" onClick={returnToPrompt} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#2A2E36] text-[14px] text-neutral-400 hover:text-white hover:bg-[#141518] transition-colors">
                         편집
                       </button>
                     </div>
 
                     <div className="bg-[#141518] border border-[#2A2E36] rounded-xl p-4 flex flex-col gap-3 shadow-inner">
-                      <p className="text-[15px] text-neutral-100 leading-[1.65] font-medium">
-                        {isOrcWorkflow
-                          ? "강인한 오크 전사 캐릭터. 정면 전신 기준, 넓은 어깨와 녹색 피부, 금속 어깨 갑옷, 스파이크 팔 보호구, 해골 허리 장식, 가죽 바지와 부츠, 장비 파츠 분리 가능, 게임용 3D 모델링에 적합한 선명한 실루엣."
-                          : "강인한 체형의 오크 캐릭터. 스파이크가 달린 가죽과 금속 갑옷, 해골 장식, 큰 철퇴 무기, 전신 샷, 어두운 배경, 시네마틱 조명, 리얼리스틱, 고디테일."}
+                      <p className={`whitespace-pre-wrap text-[15px] leading-[1.65] font-medium ${promptDraft.trim() ? "text-neutral-100" : "text-neutral-400"}`}>
+                        {promptDraft.trim() || "작성한 프롬프트가 없습니다."}
                       </p>
 
-                      <div className="flex flex-wrap gap-1.5 mt-1">
-                        {(isOrcWorkflow ? ["오크", "전사", "정면", "장비", "모듈화", "턴어라운드"] : ["오크", "전사", "판타지", "갑옷", "금속", "무기"]).map((tag, idx) => (
-                          <span key={idx} className="px-2.5 py-1 bg-[#1C1E23] border border-[#2A2E36] rounded-full text-[14px] text-neutral-300">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-
                       <div className="flex items-center justify-end mt-2 pt-3 border-t border-[#1F2329]">
-                        <span className="text-[14px] text-neutral-400">124 / 1500</span>
+                        <span className="text-[14px] text-neutral-400">{promptDraft.length} / 1500</span>
                       </div>
                     </div>
 
@@ -1761,12 +1683,7 @@ export default function FullWorkflowPage({
                     {/* Final Actions */}
                     <div className="flex gap-2">
                       <button 
-                        onClick={() => { 
-                          setWorkflowStep("prompt"); 
-                          setRightPanelMode("prompt");
-                          setHasReturnedFromGeneratedStep(true);
-                          setHasUnsavedChanges(false);
-                        }} 
+                        onClick={returnToPrompt} 
                         className="w-[30%] bg-[#0A0B0D] hover:bg-[#141518] border border-[#2A2E36] text-neutral-300 py-3.5 rounded-xl transition-colors flex items-center justify-center gap-1.5 text-[14px] font-medium"
                       >
                         <ChevronLeft className="w-4 h-4 text-neutral-400" /> 이전 단계
@@ -2137,40 +2054,8 @@ export default function FullWorkflowPage({
           </div>
         </div>
       )}
-      {/* Project Selection Modal */}
       {isProjectPopupOpen && (
-        <div className="absolute inset-0 z-[100] flex bg-[#050505]/80 backdrop-blur-[2px] text-white font-sans antialiased items-center justify-center p-6">
-          <div className="bg-[#050505] border border-[#2A2E36] rounded-xl flex flex-col w-[95vw] h-[90vh] shadow-[0_0_50px_rgba(0,0,0,0.8)] relative overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#1F2329] shrink-0 bg-[#0A0B0D]">
-              <div className="flex items-center gap-4">
-                <h3 className="text-[17px] font-semibold text-white tracking-tight">
-                  프로젝트 이어서 시작
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setIsProjectPopupOpen(false)}
-                  className="p-1.5 text-neutral-400 hover:text-white hover:bg-[#1A1C23] rounded transition-colors ml-1"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Body */}
-            <div className="flex-1 overflow-hidden relative custom-scrollbar bg-[#050505]">
-              <ProjectPage
-                isPopup={true}
-                onSelectProject={(id) => {
-                  setActiveProject(id);
-                  setIsProjectPopupOpen(false);
-                }}
-              />
-            </div>
-          </div>
-        </div>
+        <ProjectResumeDialog onClose={() => setIsProjectPopupOpen(false)} onSelect={handleResumeProject} />
       )}
 
       {/* New Project Modal */}
@@ -2190,7 +2075,7 @@ export default function FullWorkflowPage({
           };
           setProjects((prev) => [newProject, ...prev]);
           setActiveProject(newProjectId);
-          setMessages([]);
+          startConversation("대화로 이미지 프롬프트를 함께 써 볼게요.");
         }}
       />
     </div>

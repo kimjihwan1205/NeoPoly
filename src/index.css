@@ -1724,6 +1724,10 @@ html[data-theme] body :is(button, [role="button"], a[href], input, textarea, sel
   outline: 2px solid var(--np-focus-color) !important;
   outline-offset: 3px !important;
 }
+/* The whole chat box lights up instead of the bare text field inside it. */
+html[data-theme] body .np-prompt-composer input:focus-visible {
+  outline: none !important;
+}
 html[data-theme] body .np-card-open:focus-visible {
   outline-offset: -3px !important;
 }

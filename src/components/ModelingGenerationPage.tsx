@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -14,6 +14,8 @@ import {
   MODEL_GENERATION_REQUEST_KEY,
   PROJECT_STORAGE_KEY,
 } from "../workflowState";
+import { ResumedProjectContext } from "../projectResume";
+import { loadProjects } from "./ProjectPage";
 import {
   ArrowLeft,
   ArrowRight,
@@ -1408,7 +1410,8 @@ function RightPanel({
 }
 
 export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (page: string) => void }) {
-  const [activeStep, setActiveStep] = useState<ModelingStep>("generate");
+  const resumedProject = useContext(ResumedProjectContext);
+  const [activeStep, setActiveStep] = useState<ModelingStep>(resumedProject?.modelingStep ?? "generate");
   const [polygonCount, setPolygonCount] = useState(500000);
   const moduleSetCount = MODULE_SETS.length;
   const [isGeneratingModel, setIsGeneratingModel] = useState(() => {
@@ -1416,7 +1419,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
     return window.sessionStorage.getItem(MODEL_GENERATION_REQUEST_KEY) !== null;
   });
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
-  const [projectName, setProjectName] = useState("오크 전사 3D 모델링");
+  const [projectName, setProjectName] = useState(resumedProject?.name ?? "오크 전사 3D 모델링");
   const [selectedModuleSetId, setSelectedModuleSetId] = useState(MODULE_SETS[0].id);
   const [selectedSaveViewIndex, setSelectedSaveViewIndex] = useState(0);
   const [renderPrompt, setRenderPrompt] = useState(DEFAULT_ENVIRONMENT_RENDER_PROMPT);
@@ -1527,6 +1530,24 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
         finalModelImage: FINAL_MODEL_RENDER_IMAGE,
       },
     );
+    const savedProjects = loadProjects();
+    const continued = resumedProject && savedProjects.find((project) => project.id === resumedProject.id);
+    if (continued) {
+      // Continue the same project instead of adding a copy. Sample results only replace the
+      // images of the project they were made for.
+      const { id: _id, description: _description, tags: _tags, referenceImages: _references, ...results } = generatedProject;
+      const { name, status, statusColor, date } = generatedProject;
+      const update = resumedProject.hasOwnResults ? results : { name, status, statusColor, date };
+      window.localStorage.setItem(
+        PROJECT_STORAGE_KEY,
+        JSON.stringify(savedProjects.map((project) => (project.id === continued.id ? { ...project, ...update } : project))),
+      );
+      window.localStorage.setItem("neopoly_selected_project_id", String(continued.id));
+      setIsSaveModalOpen(false);
+      onNavigate?.("projects");
+      return;
+    }
+
     let storedProjects: unknown[] = [];
 
     try {

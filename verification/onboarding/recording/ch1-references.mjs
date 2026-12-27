@@ -20,7 +20,11 @@ const result = await record({
   run: async (rec, page) => {
     await rec.step(1, '마음에 드는 작품을 클릭합니다', async () => {
       const card = page.getByText('엘프궁수', { exact: true }).locator('visible=true').first().locator('xpath=ancestor::*[@draggable="true"][1]');
-      await rec.clickOn(card, { side: 'right', at: [0.5, 0.45], ms: 800, after: 500 });
+      // The visitor picks any work: outline the rows on screen, then open one.
+      const works = (await rec.boxes(page.locator('main [draggable="true"]').locator('visible=true')))
+        .filter((b) => b.y > 100 && b.y + b.height < 760).slice(0, 8);
+      await rec.choose(works, { side: 'below', sweep: 240 });
+      await rec.clickOn(card, { quiet: true, at: [0.5, 0.45], ms: 700, after: 500 });
       await page.locator('.np-product-media img').first().waitFor();
       await page.waitForFunction(() => scrollY < 2);
       await rec.waitImages();
@@ -61,7 +65,10 @@ const result = await record({
     });
 
     await rec.step(4, '담을 보드를 고릅니다', async () => {
-      await rec.clickOn(page.getByRole('button', { name: /캐릭터 컨셉/ }).first(), { side: 'right', at: [0.88, 0.5], after: 900 });
+      const board = page.getByRole('dialog').getByRole('button', { name: /캐릭터 컨셉/ }).first();
+      const rows = (await rec.boxes(board.locator('xpath=../button'))).slice(0, 4);
+      await rec.choose(rows, { side: 'right', at: [0.88, 0.5], sweep: 240 });
+      await rec.clickOn(board, { quiet: true, at: [0.88, 0.5], ms: 500, after: 900 });
     });
 
     await rec.step(5, '상단 Board를 엽니다', async () => {

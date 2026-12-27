@@ -29,8 +29,6 @@ import { writeJSON } from "../localStore";
 
 interface ProjectPageProps {
   onNavigate?: (page: string) => void;
-  isPopup?: boolean;
-  onSelectProject?: (projectId: number) => void;
   selectedProjectId?: number;
 }
 
@@ -256,8 +254,6 @@ function EmptyProjectImage({ compact = false }: { compact?: boolean }) {
 
 export default function ProjectPage({
   onNavigate,
-  isPopup,
-  onSelectProject,
   selectedProjectId,
 }: ProjectPageProps) {
   const [projects, setProjects] = useState<Project[]>(loadProjects);
@@ -464,14 +460,10 @@ export default function ProjectPage({
 
   return (
     <div
-      className={`flex bg-bg-dark text-[#F5F5F5] font-sans antialiased ${
-        isPopup ? "h-full" : "min-h-[calc(100dvh-60px)] lg:min-h-[calc(100dvh-76px)]"
-      }`}
+      className="flex min-h-[calc(100dvh-60px)] bg-bg-dark font-sans text-[#F5F5F5] antialiased lg:min-h-[calc(100dvh-76px)]"
     >
       <aside
-        className={`np-primary-sidebar-surface hidden w-[350px] shrink-0 overflow-y-auto border-r border-[#181A1F] bg-bg-dark px-5 py-6 lg:block ${
-          isPopup ? "h-full" : "sticky top-[76px] h-[calc(100dvh-76px)]"
-        }`}
+        className="np-primary-sidebar-surface sticky top-[76px] hidden h-[calc(100dvh-76px)] w-[350px] shrink-0 overflow-y-auto border-r border-[#181A1F] bg-bg-dark px-5 py-6 lg:block"
       >
         <div className="mb-6">
           <h2 className="np-primary-sidebar-title mb-5 text-[#F5F5F5]">
@@ -626,9 +618,7 @@ export default function ProjectPage({
       </aside>
 
       <main
-        className={`min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 2xl:px-8 min-[2200px]:px-10 ${
-          isPopup ? "h-full pb-24" : "h-[calc(100dvh-60px)] lg:h-[calc(100dvh-76px)]"
-        }`}
+        className="h-[calc(100dvh-60px)] min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:h-[calc(100dvh-76px)] 2xl:px-8 min-[2200px]:px-10"
       >
         <div className="relative mb-4 lg:hidden">
           <div className="flex snap-x gap-2 overflow-x-auto pb-1 pr-10 scrollbar-hide" aria-label="프로젝트 선택">
@@ -1145,27 +1135,6 @@ export default function ProjectPage({
         <div className="fixed bottom-8 right-8 z-[80] rounded-lg border border-[#2A2E36] bg-[#111317] px-4 py-3 text-[14px] font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
           {toast}
         </div>
-      )}
-
-      {isPopup && (
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 30 }}
-          className="fixed bottom-8 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-[#2A2E36] bg-[#1A1C20] p-2 px-4 shadow-[0_20px_40px_rgba(0,0,0,0.6)]"
-        >
-          <span className="text-[14px] font-medium text-white">
-            {activeProjData.name} 프로젝트를 이어서 진행합니다.
-          </span>
-          <div className="h-5 w-px bg-[#2A2E36]" />
-          <button
-            onClick={() => onSelectProject?.(activeProject)}
-            className="np-primary-action flex items-center gap-2 rounded-lg bg-brand-primary px-5 py-2.5 text-[14px] font-medium text-black transition hover:bg-[#F0B43A]"
-          >
-            시작하기
-            <CheckCircle2 className="h-4 w-4" />
-          </button>
-        </motion.div>
       )}
     </div>
   );
