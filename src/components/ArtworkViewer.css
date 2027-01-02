@@ -54,6 +54,24 @@ button.np-model-poster { cursor: pointer; }
   background: radial-gradient(ellipse at 50% 45%, #141518, #0b0c0e 76%);
   box-shadow: inset 0 0 0 1px #1f2329;
 }
+.np-view-loading[data-phase="dissolve"] {
+  background: transparent;
+  box-shadow: none;
+}
+.np-view-loading[data-phase="dissolve"] .np-model-generating {
+  visibility: hidden;
+}
+.np-concept-slot {
+  container-type: inline-size;
+  isolation: isolate;
+}
+.np-concept-slot > .np-view-loading {
+  border-radius: 12px;
+  z-index: 1;
+}
+.np-concept-slot > [inert] {
+  isolation: isolate;
+}
 .np-model-skeleton {
   position: absolute;
   inset: 0;
@@ -83,28 +101,49 @@ button.np-model-poster { cursor: pointer; }
 }
 .np-view-loading[data-phase] svg {
   position: relative;
+  z-index: 1;
   filter: drop-shadow(0 0 8px #e0a12e66);
 }
-/* One pulse lights the mesh from the centre out, then rests before repeating. */
-.np-view-loading[data-phase="waiting"] {
+/* The mesh is already present when the first flash crosses it. */
+.np-view-loading:is([data-phase="burst"], [data-phase="waiting"]) {
   --heartbeat: 4s;
   isolation: isolate;
-  background: #493929;
+}
+.np-view-loading:is([data-phase="burst"], [data-phase="waiting"]):has(canvas[data-mesh]) {
+  background: #51422f;
+}
+.np-view-loading:is([data-phase="burst"], [data-phase="waiting"])::before {
+  content: "";
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, transparent 32%, #ffdb98 54%, transparent 77%);
+  opacity: 0;
+}
+.np-view-loading[data-phase="burst"]::before {
+  animation: np-first-wave var(--np-burst) cubic-bezier(.25,.48,.54,.96) both;
+}
+.np-view-loading[data-phase="burst"]::after {
+  content: "";
+  position: absolute;
+  width: min(320px, 100%);
+  aspect-ratio: 2;
+  background: radial-gradient(ellipse 48% 3%, #fff3db, #ffcd8088 30%, transparent),
+    radial-gradient(ellipse 36% 32%, #ffca735e, transparent 90%);
+  animation: np-first-flash var(--np-burst) ease-out both;
+}
+.np-view-loading[data-phase="burst"] svg {
+  animation: np-first-mark var(--np-burst) ease-out both;
 }
 .np-view-loading[data-phase="waiting"] svg {
   animation: np-heartbeat var(--heartbeat) ease-in-out infinite;
 }
 .np-view-loading[data-phase="waiting"]::before {
-  content: "";
-  z-index: -1;
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse, transparent 34%, #ffd58e 56%, transparent 78%);
-  opacity: 0;
   animation: np-light-wave var(--heartbeat) cubic-bezier(.34, .4, .57, .92) infinite;
 }
-.np-view-loading[data-phase="waiting"][data-paused] svg,
-.np-view-loading[data-phase="waiting"][data-paused]::before {
+.np-view-loading[data-phase][data-paused] svg,
+.np-view-loading[data-phase][data-paused]::before,
+.np-view-loading[data-phase][data-paused]::after {
   animation-play-state: paused;
 }
 .np-model-wait, .np-model-generating {
@@ -117,10 +156,6 @@ button.np-model-poster { cursor: pointer; }
 .np-model-generating {
   width: min(240px, 90%);
   color: #e0e1e4;
-  transition: transform .55s ease-out;
-}
-.np-view-loading[data-phase="burst"] .np-model-generating {
-  transform: translateY(44px);
 }
 .np-model-generating p {
   margin: 0;
@@ -145,6 +180,11 @@ button.np-model-poster { cursor: pointer; }
   transform-origin: left;
   animation: np-generation-progress linear both;
 }
+.np-concept-slot .np-model-generating { width: min(168px, 56%); }
+.np-concept-slot .np-model-generating div { margin-top: 0; height: 3px; }
+@container (max-width: 300px) {
+  .np-concept-slot .np-model-generating { top: calc(50% + 28px); }
+}
 @keyframes np-generation-progress {
   0% { transform: scaleX(.02); }
   18% { transform: scaleX(.24); }
@@ -154,6 +194,22 @@ button.np-model-poster { cursor: pointer; }
   84% { transform: scaleX(.86); }
   96% { transform: scaleX(.96); }
   100% { transform: scaleX(1); }
+}
+@keyframes np-first-mark {
+  0% { opacity: .5; }
+  12%, 30% { opacity: 1; }
+  100% { opacity: .88; }
+}
+@keyframes np-first-flash {
+  0%, 5% { opacity: 0; }
+  12% { opacity: .96; }
+  26% { opacity: .26; }
+  58%, 100% { opacity: 0; }
+}
+@keyframes np-first-wave {
+  0%, 11% { transform: scale(.035); opacity: 0; }
+  21%, 45% { opacity: 1; }
+  100% { transform: scale(2); opacity: 0; }
 }
 @keyframes np-heartbeat {
   0%, 6%, 41%, 100% { transform: scale(1); opacity: .88; }
@@ -166,9 +222,10 @@ button.np-model-poster { cursor: pointer; }
   82%, 100% { transform: scale(2); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .np-view-loading[data-phase="waiting"] svg,
-  .np-view-loading[data-phase="waiting"]::before { animation: none; }
-  .np-model-generating { transition: none; }
+  .np-view-loading[data-phase] svg,
+  .np-view-loading[data-phase]::before,
+  .np-view-loading[data-phase]::after { animation: none; }
+  .np-view-loading[data-phase]::after { display: none; }
   .np-model-generating p { animation: none; }
   .np-model-generating div { display: none; }
 }
@@ -187,11 +244,6 @@ button.np-model-poster { cursor: pointer; }
   pointer-events: none;
 }
 .np-model-origin svg { color: #e0a12e; }
-.np-studio-viewport .np-art-viewer:not(.is-wide) .np-model-origin,
-.np-studio-viewport .np-model-poster .np-model-origin {
-  left: 20px;
-  top: 72px;
-}
 .np-model-surface canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .np-model-surface canvas:active { cursor: grabbing; }
 .np-view-toggle, .np-view-failure {

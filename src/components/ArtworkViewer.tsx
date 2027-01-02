@@ -7,16 +7,16 @@ import {
   Pause,
   ZoomIn,
   ZoomOut,
-  LoaderCircle,
 } from "lucide-react";
-import { studioCharacter, isStudioId, type StudioId } from "../studioCharacters";
+import { studioCharacter, isStudioId } from "../studioCharacters";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { createModelInspection, type ModelMode } from "./modelInspection";
 import { fitModelOrbit, fitModelView } from "./modelFraming";
-import { playFirstLight, symbolPath } from "./firstLight";
+import { MediaLoading } from "./MediaLoading";
+import { PolygonSkeleton } from "./PolygonSkeleton";
 import { MODEL_GENERATION_DURATION_MS } from "../workflowState";
 
 type ModelProfile = {
@@ -73,19 +73,20 @@ function ModelOrigin({ id }: { id: number }) {
   return <span className="np-model-origin"><Box size={14} aria-hidden />{modelBadge(id)}</span>;
 }
 
-export function ModelPoster({ id, failed, onClick }: {
+export function ModelPoster({ id, failed, onClick, showOrigin = true }: {
   id: number;
   failed: boolean;
   onClick: () => void;
+  showOrigin?: boolean;
 }) {
   const image = <img src={previewFile(id)?.replace(/[^/]+$/, "poster.webp")}
     alt="" draggable={false} loading="lazy" />;
-  if (!failed) return <div className="np-model-poster np-dark-media">{image}<ModelOrigin id={id} /></div>;
+  if (!failed) return <div className="np-model-poster np-dark-media">{image}{showOrigin && <ModelOrigin id={id} />}</div>;
   return (
     <button type="button" className="np-model-poster np-dark-media" onClick={onClick}
       aria-label="다시 시도">
       {image}
-      <ModelOrigin id={id} />
+      {showOrigin && <ModelOrigin id={id} />}
       <span className="np-view-toggle"><Box size={18} />다시 시도</span>
       <span role="alert" className="np-view-failure">3D 모델을 열 수 없습니다.</span>
     </button>
@@ -112,66 +113,6 @@ function ModeSample({ option }: { option: DisplayOption }) {
   );
 }
 
-function GenerationProgress({ id }: { id: StudioId }) {
-  const [stage, setStage] = useState(0);
-  useEffect(() => {
-    const timers = [.30, .56, .78].map((start, index) =>
-      window.setTimeout(() => setStage(index + 1), MODEL_GENERATION_DURATION_MS * start),
-    );
-    return () => timers.forEach(timer => window.clearTimeout(timer));
-  }, []);
-
-  return (
-    <div className="np-model-generating">
-      <p key={stage}>{studioCharacter(id).stages[stage]}</p>
-      <div aria-hidden>
-        <span style={{ animationDuration: `${MODEL_GENERATION_DURATION_MS}ms` }} />
-      </div>
-    </div>
-  );
-}
-
-function ModelLoading({ generating, id }: { generating: boolean; id: number }) {
-  // A new Studio generation is already a long operation. The GLB can load
-  // in parallel, without starting a second burst when generation finishes.
-  const [phase, setPhase] = useState<"skeleton" | "burst" | "waiting" | "static">(
-    generating ? "burst" : "skeleton",
-  );
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const skeleton = phase === "skeleton";
-  const animate = phase === "burst" || phase === "waiting";
-  const showMark = phase === "waiting" || phase === "static";
-  useEffect(() => {
-    if (skeleton) {
-      const timer = window.setTimeout(() => setPhase("burst"), 1000);
-      return () => window.clearTimeout(timer);
-    }
-    if (animate && canvas.current) return playFirstLight(canvas.current, setPhase);
-  }, [skeleton, animate]);
-
-  return (
-    <div className="np-view-loading" role="status" data-phase={phase}>
-      {skeleton && (
-        <div className="np-model-skeleton" aria-hidden>
-          <div className="np-view-modes">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</div>
-          <div className="np-view-tools">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div>
-        </div>
-      )}
-      {animate && <canvas ref={canvas} aria-hidden />}
-      {showMark && (
-        <svg aria-hidden width="42" height="24" viewBox="-21 -12 42 24">
-          <path fill="#fffdfa" d={symbolPath} />
-        </svg>
-      )}
-      {generating ? (
-        <GenerationProgress id={isStudioId(id) ? id : 2} />
-      ) : (
-        <span className={showMark ? "np-model-wait" : "sr-only"}>3D 모델 불러오는 중</span>
-      )}
-    </div>
-  );
-}
-
 type Inspection = ReturnType<typeof createModelInspection>;
 type Actions = {
   zoom: (factor: number) => void;
@@ -183,6 +124,7 @@ export default function ArtworkViewer({
   id,
   title,
   onError,
+  onReady,
   loading,
   preset = "render",
   grid = false,
@@ -190,6 +132,7 @@ export default function ArtworkViewer({
   id: number;
   title: string;
   onError: () => void;
+  onReady?: () => void;
   loading?: "detail" | "studio" | "generating";
   preset?: "render" | "wire";
   grid?: boolean;
@@ -199,6 +142,9 @@ export default function ArtworkViewer({
   const actions = useRef<Actions | null>(null);
   const [ready, setReady] = useState(false);
   const showModel = ready && loading !== "generating";
+  useEffect(() => {
+    if (showModel) onReady?.();
+  }, [showModel, onReady]);
   const [rotating, setRotating] = useState(false);
   const [mode, setMode] = useState<ModelMode>("render");
   const [hint, setHint] = useState<DisplayOption | null>(null);
@@ -543,14 +489,15 @@ export default function ArtworkViewer({
     >
       <div className="np-model-surface" ref={mount} inert={!showModel} />
       {!showModel && (loading ? (
-        <ModelLoading id={id} generating={loading === "generating"} />
+        <MediaLoading generation={loading === "generating" ? {
+          duration: MODEL_GENERATION_DURATION_MS,
+          stages: studioCharacter(isStudioId(id) ? id : 2).stages,
+          isReady: () => ready,
+        } : undefined} />
       ) : (
-        <div className="np-view-loading" role="status">
-          <LoaderCircle className="animate-spin" />
-          모델 불러오는 중
-        </div>
+        <PolygonSkeleton label="3D 모델 불러오는 중" />
       ))}
-      <ModelOrigin id={id} />
+      {loading !== "generating" && loading !== "studio" && <ModelOrigin id={id} />}
       {showModel && (
         <>
           <div className="np-view-modes" role="group" aria-label="표시 모드">

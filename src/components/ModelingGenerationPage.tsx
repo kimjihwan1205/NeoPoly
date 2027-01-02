@@ -1,10 +1,11 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import ArtworkViewer, { ModelPoster } from "./ArtworkViewer";
 import { TGALoader } from "three/examples/jsm/loaders/TGALoader.js";
 import WorkflowHeader from "./WorkflowHeader";
 import WorkflowSidebarHeader from "./WorkflowSidebarHeader";
 import LoadingIndicator from "./LoadingIndicator";
+import { PolygonSkeleton } from "./PolygonSkeleton";
 import { WORKFLOW_SIDEBAR_WIDTH_CLASS } from "../workflowLayout";
 import {
   createGeneratedProject,
@@ -14,7 +15,8 @@ import {
   PROJECT_STORAGE_KEY,
   projectPolygonCount,
 } from "../workflowState";
-import { studioCharacter, studioOutfitViews, studioProjectId, studioRenderImage, studioSource, studioViewLabels, studioViews, type StudioId } from "../studioCharacters";
+import { studioCharacter, studioProjectId, studioSource, studioViewLabels, studioViews, type StudioId } from "../studioCharacters";
+import { studioModelSets } from "../studioModelSets";
 import { getStudioParts, renderedPartPreview, validPart, type Part } from "../turnaroundParts";
 import { MaskedPart } from "./MaskedPart";
 import { readStudioId, PROMPT_KEY, readFlow, workflowStorage } from "../demoMode";
@@ -72,11 +74,8 @@ export const MODULES: ModuleCategory[] = [
 
 export const STUDIO_MODEL_ID = 2;
 
-const getModuleSetItemImage = (setId: string, itemNumber: string) =>
-  `/images/orc_3D/orc_${setId}_3d${itemNumber}.png`;
-
-const getModuleSetPreviewImage = (setId: string, viewIndex: number) =>
-  `/images/orc_3DF/orc_${setId}_3dF${String(viewIndex + 1).padStart(2, "0")}.png`;
+const getModuleSetItemImage = (variant: number, itemNumber: string) =>
+  `/images/orc_3D/orc_${String(variant + 1).padStart(2, "0")}_3d${itemNumber}.png`;
 
 type TextureMapInfo = {
   id: string;
@@ -173,7 +172,7 @@ function studioTextures(id: StudioId): TextureMapInfo[] {
   }));
 }
 
-function studioKit(id: StudioId, index: number) {
+function studioKit(id: StudioId, index: number, legacyImages?: string[]) {
   const character = studioCharacter(id);
   const moduleSession = parseTurnaroundModuleSession(workflowStorage().getItem(TURNAROUND_MODULE_SESSION_KEY), id, index);
   const selected = moduleSession?.isModuleListConfirmed && moduleSession.moduleParts.filter(validPart);
@@ -183,14 +182,8 @@ function studioKit(id: StudioId, index: number) {
       const preset = id === STUDIO_MODEL_ID && MODULES.find(m => m.label === part.label && part.kind === "scan");
       return preset || { id: part.id, label: part.label, part, itemNumber: String(i + 1).padStart(2, "0"), image: studioSource(id, index) };
     });
-  const sets = character.sets.map((title, i) => {
-    const custom = moduleSession?.moduleSets.find((set): set is { variant: number; tag: string } =>
-      !!set && typeof set === "object" && "variant" in set && set.variant === i && "tag" in set && typeof set.tag === "string");
-    return { id: String(i + 1).padStart(2, "0"), title: custom?.tag.trim() || title };
-  });
-  const preview = (set: string, angle: number) => id === STUDIO_MODEL_ID ? getModuleSetPreviewImage(set, angle)
-    : studioRenderImage(studioOutfitViews(id, Number(set) - 1)[angle]);
-  return { id, index, character, modules, sets, preview, labels: studioViewLabels(id), views: studioViews(id, index), textures: studioTextures(id) };
+  return { id, index, character, modules, ...studioModelSets(id, index, moduleSession, legacyImages),
+    labels: studioViewLabels(id), views: studioViews(id, index), textures: studioTextures(id) };
 }
 type StudioKit = ReturnType<typeof studioKit>;
 
@@ -211,12 +204,12 @@ function ModuleSetBrowser({
   const [selectedEquipmentId, setSelectedEquipmentId] = useState(isOrc ? kit.modules[0].id : "");
 
   const selectedSet = kit.sets.find((set) => set.id === selectedSetId) ?? kit.sets[0];
-  const equipment = kit.modules.map(module => {
-    const preview = module.part && renderedPartPreview(kit.id, kit.index, module.part, Number(selectedSet.id) - 1);
+  const equipment = !selectedSet ? [] : kit.modules.map(module => {
+    const preview = module.part && renderedPartPreview(kit.id, kit.index, module.part, selectedSet.variant);
     return {
       ...module,
       label: preview?.label ?? module.label,
-      src: preview?.src ?? getModuleSetItemImage(selectedSet.id, module.itemNumber),
+      src: preview?.src ?? getModuleSetItemImage(selectedSet.variant, module.itemNumber),
       mask: preview?.mask,
     };
   });
@@ -245,7 +238,7 @@ function ModuleSetBrowser({
           <button onClick={goToSets} className={stage === "sets" ? "text-white" : "text-neutral-400 transition hover:text-white"}>
             생성 모듈 세트
           </button>
-          {stage === "detail" && (
+          {stage === "detail" && selectedSet && (
             <>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-neutral-600" />
               <span className="truncate text-brand-primary">{selectedSet.title}</span>
@@ -262,7 +255,9 @@ function ModuleSetBrowser({
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
               <h2 className="text-[18px] font-medium text-white">생성된 모듈 세트</h2>
-              <p className="mt-1 text-[14px] leading-6 text-neutral-400">세트를 선택해 각도별 모습과 부품을 확인하세요.</p>
+              <p className="mt-1 text-[14px] leading-6 text-neutral-400">
+                {selectedSet ? "세트를 선택해 각도별 모습과 부품을 확인하세요." : "아직 생성한 세트가 없어요. 이미지 모듈화에서 세트를 추가할 수 있어요."}
+              </p>
             </div>
             <span className="shrink-0 rounded-full border border-[#2A2E36] bg-[#111317] px-2.5 py-1 text-[14px] text-neutral-400">
               {kit.sets.length}개
@@ -296,7 +291,7 @@ function ModuleSetBrowser({
         </div>
       )}
 
-      {stage === "detail" && (
+      {stage === "detail" && selectedSet && (
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto custom-scrollbar md:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.85fr)] md:overflow-hidden">
           <section className="flex min-h-[360px] flex-col border-b border-[#1F2329] p-3 md:min-h-0 md:border-b-0 md:border-r md:p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -408,50 +403,55 @@ function ModelViewport({
   onSelectModuleSet: (setId: string) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
+  const showTools = viewerReady && !failed && !isGeneratingModel;
+  const handleReady = useCallback(() => setViewerReady(true), []);
   const [isModuleBrowserOpen, setIsModuleBrowserOpen] = useState(false);
   const [grid, setGrid] = useState(false);
 
   return (
     <section className="np-viewer-media np-studio-viewport relative flex min-h-[600px] min-w-0 flex-1 flex-col overflow-hidden border-b border-border-soft bg-[#050505] sm:min-h-[520px] lg:min-h-0 lg:border-b-0 lg:border-r">
-      {!isGeneratingModel && (
-        <div className="np-dark-media absolute left-4 top-4 z-10 flex items-center gap-3 text-[12px] leading-[18px] text-neutral-300 sm:left-5 sm:top-5">
-          <button type="button" aria-label="그리드" title="그리드" aria-pressed={grid}
-            onClick={() => setGrid(value => !value)}
-            className="grid h-10 w-10 place-items-center rounded-lg border border-border-primary bg-surface-primary/90 hover:text-white aria-pressed:text-brand-primary">
-            <Grid3X3 size={16} />
+      {showTools && (
+        <>
+          <div className="np-dark-media absolute left-4 top-4 z-10 flex items-center gap-3 text-[12px] leading-[18px] text-neutral-300 sm:left-5 sm:top-5">
+            <button type="button" aria-label="그리드" title="그리드" aria-pressed={grid}
+              onClick={() => setGrid(value => !value)}
+              className="grid h-10 w-10 place-items-center rounded-lg border border-border-primary bg-surface-primary/90 hover:text-white aria-pressed:text-brand-primary">
+              <Grid3X3 size={16} />
+            </button>
+            <span>폴리곤 수 <strong className="ml-1 font-semibold text-white">{polygonCount.toLocaleString("ko-KR")}</strong></span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsModuleBrowserOpen((current) => !current)}
+            aria-expanded={isModuleBrowserOpen}
+            className={`np-dark-media absolute right-4 top-4 z-30 flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2.5 text-[14px] font-medium shadow-xl backdrop-blur transition sm:right-5 sm:top-5 sm:min-h-0 sm:px-3.5 ${
+              isModuleBrowserOpen
+                ? "border-brand-primary bg-brand-primary/15 text-brand-primary"
+                : "border-[#2A2E36] bg-[#080A0D]/90 text-neutral-300 hover:border-brand-primary/60 hover:text-white"
+            }`}
+          >
+            <Layers3 className="h-4 w-4" />
+            <span className="hidden sm:inline">모듈 세트</span>
+            <span className={isModuleBrowserOpen ? "text-brand-primary" : "text-neutral-500"}>{moduleSetCount}</span>
           </button>
-          <span>폴리곤 수 <strong className="ml-1 font-semibold text-white">{polygonCount.toLocaleString("ko-KR")}</strong></span>
-        </div>
-      )}
-      <button
-        type="button"
-        onClick={() => setIsModuleBrowserOpen((current) => !current)}
-        disabled={isGeneratingModel}
-        className={`np-dark-media absolute right-4 top-4 z-30 flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2.5 text-[14px] font-medium shadow-xl backdrop-blur transition sm:right-5 sm:top-5 sm:min-h-0 sm:px-3.5 ${
-          isModuleBrowserOpen
-            ? "border-brand-primary bg-brand-primary/15 text-brand-primary"
-            : "border-[#2A2E36] bg-[#080A0D]/90 text-neutral-300 hover:border-brand-primary/60 hover:text-white"
-        }`}
-      >
-        <Layers3 className="h-4 w-4" />
-        <span className="hidden sm:inline">모듈 세트</span>
-        <span className={isModuleBrowserOpen ? "text-brand-primary" : "text-neutral-500"}>{moduleSetCount}</span>
-      </button>
 
-      <AnimatePresence>
-        {isModuleBrowserOpen && (
-          <ModuleSetBrowser
-            kit={kit}
-            onClose={() => setIsModuleBrowserOpen(false)}
-            selectedSetId={selectedModuleSetId}
-            onSelectSet={onSelectModuleSet}
-          />
-        )}
-      </AnimatePresence>
+          <AnimatePresence>
+            {isModuleBrowserOpen && (
+              <ModuleSetBrowser
+                kit={kit}
+                onClose={() => setIsModuleBrowserOpen(false)}
+                selectedSetId={selectedModuleSetId}
+                onSelectSet={onSelectModuleSet}
+              />
+            )}
+          </AnimatePresence>
+        </>
+      )}
 
       <div className="absolute inset-0">
         {failed ? (
-          <ModelPoster id={kit.id} failed onClick={() => setFailed(false)} />
+          <ModelPoster id={kit.id} failed showOrigin={false} onClick={() => setFailed(false)} />
         ) : (
           <ArtworkViewer
             id={kit.id}
@@ -459,7 +459,12 @@ function ModelViewport({
             loading={isGeneratingModel ? "generating" : "studio"}
             preset={activeStep === "remesh" ? "wire" : "render"}
             grid={grid}
-            onError={() => setFailed(true)}
+            onReady={handleReady}
+            onError={() => {
+              setViewerReady(false);
+              setIsModuleBrowserOpen(false);
+              setFailed(true);
+            }}
           />
         )}
       </div>
@@ -929,7 +934,8 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
     return Number.isSafeInteger(index) && index >= 0 ? index : project?.selectedGridImage ?? 0;
   });
   const [studioId] = useState(() => project ? studioProjectId(project) ?? readStudioId() : readStudioId());
-  const [kit] = useState(() => studioKit(studioId, selectedGridImage));
+  const [kit] = useState(() => studioKit(studioId, selectedGridImage,
+    generationRequested ? undefined : project?.workflowAssets?.moduleSetImages));
   const sourceImage = studioSource(studioId, selectedGridImage);
   const [activeStep, setActiveStep] = useState<ModelingStep>(generationRequested ? "generate" : resumedProject?.modelingStep ?? "generate");
   const [polygonCount, setPolygonCount] = useState(() => projectPolygonCount(project));
@@ -939,8 +945,8 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
   const [saveError, setSaveError] = useState("");
   const [projectName, setProjectName] = useState(resumedProject?.name ?? kit.character.name + " 3D 모델링");
   const [selectedModuleSetId, setSelectedModuleSetId] = useState(() => {
-    const stored = !generationRequested && kit.sets.find(set => set.id === project?.selectedModuleSetId);
-    return stored ? stored.id : kit.sets[studioId === STUDIO_MODEL_ID ? 0 : selectedGridImage % kit.sets.length].id;
+    const stored = generationRequested ? undefined : kit.resolveSet(project?.selectedModuleSetId);
+    return stored?.id ?? kit.sets[0]?.id ?? "";
   });
   const selectedModuleSet = kit.sets.find(set => set.id === selectedModuleSetId) ?? kit.sets[0];
   const savePreviewImages = kit.labels.map((_, index) =>
@@ -959,7 +965,9 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
   const environmentRenderImage = environmentRender?.image;
   const [renderPrompt, setRenderPrompt] = useState(environmentRender?.prompt || kit.character.environment);
   const [isRenderPromptOpen, setIsRenderPromptOpen] = useState(false);
-  const [isGeneratingEnvironmentRender, setIsGeneratingEnvironmentRender] = useState(false);
+  const [pendingRenderPrompt, setPendingRenderPrompt] = useState<string | null>(null);
+  const isGeneratingEnvironmentRender = pendingRenderPrompt !== null;
+  const renderPreviewImage = isGeneratingEnvironmentRender ? kit.character.render : environmentRenderImage;
   const [representativeImageSource, setRepresentativeImageSource] = useState<"turnaround" | "render">(
     environmentRenderImage && environmentRenderImage === project?.image ? "render" : "turnaround");
   const [appliedSteps, setAppliedSteps] = useState<Record<ModelingStep, boolean>>({
@@ -995,13 +1003,18 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
   const handleGenerateEnvironmentRender = () => {
     const prompt = renderPrompt.trim();
     if (!prompt || isGeneratingEnvironmentRender) return;
-    setIsGeneratingEnvironmentRender(true);
-    window.setTimeout(() => {
-      setEnvironmentRender({ image: kit.character.render, prompt });
-      setIsGeneratingEnvironmentRender(false);
-      setIsRenderPromptOpen(false);
-    }, 900);
+    setPendingRenderPrompt(prompt);
   };
+
+  useEffect(() => {
+    if (pendingRenderPrompt === null) return;
+    const timer = window.setTimeout(() => {
+      setEnvironmentRender({ image: kit.character.render, prompt: pendingRenderPrompt });
+      setPendingRenderPrompt(null);
+      setIsRenderPromptOpen(false);
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [pendingRenderPrompt, kit.character.render]);
 
   const handleBackToWorkflow = () => {
     const flow = readFlow();
@@ -1037,7 +1050,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
       studioId, selectedGridImage, selectedModuleSetId, moduleSession, promptSession,
       representativeImage: selectedRepresentativeImage,
       viewerImages: savePreviewImages,
-      moduleSetTitle: selectedModuleSet.title,
+      moduleSetTitle: selectedModuleSet?.title ?? "",
       renderImage: environmentRenderImage,
       renderPrompt: environmentRender?.prompt,
       sourceImages: [sourceImage],
@@ -1053,7 +1066,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
     const id = continued?.id ?? generatedProject.id;
     const projects = continued ? savedProjects.map(saved => {
       if (saved.id !== id) return saved;
-      const previousSet = kit.sets.find(set => set.id === saved.selectedModuleSetId);
+      const previousSet = kit.resolveSet(saved.selectedModuleSetId);
       const previousSetTag = previousSet && "#" + previousSet.title.replace(/\s+/g, "");
       const ownTags = saved.tags.filter(tag => !/^#\d+(K|개모듈세트)$/.test(tag) && tag !== previousSetTag);
       return {
@@ -1204,11 +1217,11 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                   )}
 
                   <div className="relative aspect-[16/9] overflow-hidden rounded-lg border border-dashed border-[#2A2E36] bg-[#15171B]">
-                    {environmentRenderImage ? (
+                    {renderPreviewImage ? (
                       <img
-                        src={environmentRenderImage}
+                        src={renderPreviewImage}
                         alt="환경 렌더 이미지"
-                        className="h-full w-full object-cover"
+                        className={`h-full w-full object-cover ${isGeneratingEnvironmentRender ? "invisible" : ""}`}
                       />
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center px-6 text-center">
@@ -1217,12 +1230,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                         <p className="mt-1 text-[14px] leading-6 text-neutral-400">생성을 눌러 배경이 포함된 이미지를 미리 보세요.</p>
                       </div>
                     )}
-                    {isGeneratingEnvironmentRender && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[1px]">
-                        <LoadingIndicator size="md" />
-                        <p className="mt-3 text-[15px] font-medium text-white">미리보기를 준비하고 있습니다.</p>
-                      </div>
-                    )}
+                    {isGeneratingEnvironmentRender && <PolygonSkeleton label="환경 렌더 이미지 생성 중" />}
                   </div>
 
                   {environmentRenderImage && representativeImageSource !== "render" && (
@@ -1299,14 +1307,14 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                         </div>
                       ))}
                     </div>
-                    <div className="mt-3 rounded-lg border border-[#1F2329] bg-[#111317] p-2">
+                    {moduleSetCount > 0 && <div className="mt-3 rounded-lg border border-[#1F2329] bg-[#111317] p-2">
                       <div className="mb-2 flex items-center justify-between">
-                        <span className="text-[14px] font-medium text-neutral-300">모듈화 캐릭터 4종</span>
+                        <span className="text-[14px] font-medium text-neutral-300">생성된 모듈 세트</span>
                         <span className="text-[14px] text-neutral-500">{moduleWorkflowImages.length}개</span>
                       </div>
                       <div className="grid grid-cols-4 gap-1.5">
                         {moduleWorkflowImages.map((image, index) => (
-                          <div key={image} className="aspect-square overflow-hidden rounded-md bg-[#15171B]">
+                          <div key={kit.sets[index].id} className="aspect-square overflow-hidden rounded-md bg-[#15171B]">
                             <img
                               src={image}
                               alt={`모듈 세트 ${index + 1}`}
@@ -1315,7 +1323,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                           </div>
                         ))}
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 </section>
 
@@ -1323,18 +1331,18 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                   <div>
                     <h3 className="text-[15px] font-medium text-white">프로젝트 정보</h3>
                     <dl className="mt-3 divide-y divide-[#1F2329] border-y border-[#1F2329] text-[14px]">
-                      <div className="flex items-center justify-between gap-4 py-3">
+                      {selectedModuleSet && <div className="flex items-center justify-between gap-4 py-3">
                         <dt className="text-neutral-500">모듈 세트</dt>
                         <dd className="text-right font-medium text-neutral-200">{selectedModuleSet.title}</dd>
-                      </div>
+                      </div>}
                       <div className="flex items-center justify-between gap-4 py-3">
                         <dt className="text-neutral-500">폴리곤 수</dt>
                         <dd className="font-medium text-neutral-200">{polygonCount.toLocaleString("ko-KR")}</dd>
                       </div>
-                      <div className="flex items-center justify-between gap-4 py-3">
+                      {moduleSetCount > 0 && <div className="flex items-center justify-between gap-4 py-3">
                         <dt className="text-neutral-500">생성된 모듈 세트</dt>
                         <dd className="font-medium text-neutral-200">{moduleSetCount}개</dd>
-                      </div>
+                      </div>}
                       <div className="flex items-center justify-between gap-4 py-3">
                         <dt className="text-neutral-500">후작업</dt>
                         <dd className="text-right font-medium text-neutral-200">
@@ -1353,7 +1361,7 @@ export default function ModelingGenerationPage({ onNavigate }: { onNavigate?: (p
                   <div className="mt-6">
                     <h3 className="text-[15px] font-medium text-white">저장 항목</h3>
                     <div className="mt-3 space-y-2 text-[14px] text-neutral-300">
-                      {["3D 모델", environmentRenderImage ? "환경 렌더 및 3D 모델링 미리보기" : "3D 모델링 미리보기", "모듈 세트 정보"].map((item) => (
+                      {["3D 모델", environmentRenderImage ? "환경 렌더 및 3D 모델링 미리보기" : "3D 모델링 미리보기", ...(moduleSetCount ? ["모듈 세트 정보"] : [])].map((item) => (
                         <div key={item} className="flex items-center gap-2.5">
                           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary/12 text-brand-primary">
                             <Check className="h-3.5 w-3.5" />

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { readFlow, readStudioId, useMobileMode, saveMobileDraft, FLOW_KEY, workflowStorage } from "../demoMode";
 import { readJSON, writeJSON } from "../localStore";
 import { getStudioParts, setPartPreview, validPart, type Part } from "../turnaroundParts";
+import { moduleSetOptions, restoreModuleSets, type ModuleSet } from "../turnaroundModuleSets";
+import { startSequentialReveal } from "../sequentialReveal";
 import { studioCharacter, studioOutfitViews, studioSource, studioViewLabels, studioViews, type StudioId } from "../studioCharacters";
 import TurnaroundModules, { MaskedPart } from "./TurnaroundModules";
 import ModalLayer from "./ModalLayer";
@@ -44,6 +46,7 @@ import {
 import WorkflowHeader from "./WorkflowHeader";
 import WorkflowSidebarHeader from "./WorkflowSidebarHeader";
 import LoadingIndicator from "./LoadingIndicator";
+import { PolygonSkeleton } from "./PolygonSkeleton";
 import {
   filterActiveConsistencyIssues,
   getInitialTurnaroundTab,
@@ -77,15 +80,8 @@ type ConsistencyIssue = {
 
 type LassoPoint = { left: number; top: number };
 
-type ModuleSet = {
-  id: string;
-  title: string;
-  tag: string;
-  accent: string;
-  variant: number;
-};
-
 const VIEW_IDS: ViewId[] = ["front", "angle", "side", "back"];
+const INITIAL_TURNAROUND_MS = 1800;
 const VIEW_FOCUS: Record<StudioId, string[]> = {
   1: ["얼굴 비율과 상의 실루엣", "어깨선과 팔 보호대", "귀와 화살통의 깊이", "머리카락과 신발의 실루엣"],
   2: ["얼굴 비율과 어깨 장비", "흉갑의 깊이와 팔 보호대", "팔 길이와 무기 두께", "등 근육과 허리띠"],
@@ -171,7 +167,6 @@ function consistencyIssues(id: StudioId, views: TurnaroundView[]): ConsistencyIs
   });
 }
 
-const MODULE_SET_ACCENTS = ["#A3E635", "#C084FC", "#60A5FA", "#F97316", "#2DD4BF"];
 const MODULE_SET_ASSET_PREFIXES = ["orc_01", "orc_02", "orc_03", "orc_04"];
 const MODULE_SET_ITEM_BY_PART_ID: Record<string, string> = {
   weapon: "01",
@@ -180,18 +175,6 @@ const MODULE_SET_ITEM_BY_PART_ID: Record<string, string> = {
   belt: "04",
   "arm-guard": "05",
 };
-
-function makeModuleSet(studioId: StudioId, index: number, tag = "", sourceIndex = 0): ModuleSet {
-  const sets = studioCharacter(studioId).sets;
-  const number = String(index + 1).padStart(2, "0");
-  const suggested = sets.indexOf(tag);
-  const variant = suggested >= 0 ? suggested : (index + (studioId === 2 ? 0 : sourceIndex)) % sets.length;
-  return {
-    id: `set-${number}`, title: `Set ${number}`,
-    tag: tag || sets[variant], variant,
-    accent: MODULE_SET_ACCENTS[index % MODULE_SET_ACCENTS.length],
-  };
-}
 
 export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const mobile = useMobileMode();
@@ -209,8 +192,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     );
     if (storedSession) return storedSession;
     if (workflowStorage().getItem("neopoly:return-to-turnaround-tab") !== "modular") return null;
-    return createFallbackConfirmedModuleSession(scanParts,
-      [makeModuleSet(studioId, 0, "", selectedGridImage)], {}, {}, "", studioId, selectedGridImage);
+    return createFallbackConfirmedModuleSession(scanParts, [], {}, {}, "", studioId, selectedGridImage);
   });
   const [savedViews] = useState(() => restoreTurnaround(initialModuleSession?.turnaround, selectedGridImage, studioId) ??
     restoreTurnaround(readJSON(TURNAROUND_DRAFT_KEY, null, workflowStorage()), selectedGridImage, studioId));
@@ -221,7 +203,16 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     const rawFlowState = workflowStorage().getItem("neopoly:turnaround-flow");
     return getInitialTurnaroundTab(returnTab, rawFlowState);
   });
+  // Saved edits describe the result, not whether this screen has shown it.
+  // Start once on first display, even if the workflow opened in Modular.
+  const [viewsReady, setViewsReady] = useState(false);
+  const preparingViews = expertTab === "turnaround" && !viewsReady;
   useEffect(() => { workflowStorage().removeItem("neopoly:return-to-turnaround-tab"); }, []);
+  useEffect(() => {
+    if (!preparingViews) return;
+    const timer = window.setTimeout(() => setViewsReady(true), INITIAL_TURNAROUND_MS);
+    return () => window.clearTimeout(timer);
+  }, [preparingViews]);
   const [isModularAccessible, setIsModularAccessible] = useState(
     () => expertTab === "modular" || !!initialModuleSession?.isModuleScanComplete,
   );
@@ -234,6 +225,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   );
   const [lockedViews, setLockedViews] = useState<Set<ViewId>>(() => new Set(savedViews?.locked ?? (mobile ? [] : ["front"])));
   const [regeneratingViews, setRegeneratingViews] = useState<Set<ViewId>>(new Set());
+  const viewsBusy = preparingViews || regeneratingViews.size > 0;
   const [editingViewId, setEditingViewId] = useState<ViewId | null>(null);
   const [viewEditDraft, setViewEditDraft] = useState("");
   const [viewEditSelection, setViewEditSelection] = useState<LassoPoint[]>([]);
@@ -260,7 +252,6 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     part?: Part;
     angles?: string[];
   } | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
   const [isModuleScanComplete, setIsModuleScanComplete] = useState(
     initialModuleSession?.isModuleScanComplete ?? false,
   );
@@ -276,21 +267,18 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   );
   const [isBaseSetExpanded, setIsBaseSetExpanded] = useState(true);
   const [isSetComposerOpen, setIsSetComposerOpen] = useState(false);
-  const [isAddingModuleSet, setIsAddingModuleSet] = useState(false);
+  const baseSetShown = useRef(isModuleListConfirmed);
+  const [revealingSet, setRevealingSet] = useState<"base" | ModuleSet | null>(null);
+  const [visibleParts, setVisibleParts] = useState(0);
+  const revealingBase = revealingSet === "base";
+  const pendingModuleSet = revealingSet === "base" ? null : revealingSet;
+  const moduleSetsBusy = revealingSet !== null;
   const workspaceRef = useRef<HTMLElement | null>(null);
-  const latestModuleSetRef = useRef<HTMLElement | null>(null);
-  const shouldScrollToNewSetRef = useRef(false);
-  const [moduleSets, setModuleSets] = useState<ModuleSet[]>(() => {
-    const restored = initialModuleSession?.moduleSets as ModuleSet[] | undefined;
-    return restored ?? [];
-  });
-  const [newSetTag, setNewSetTag] = useState(() => {
-    const saved = initialModuleSession?.newSetTag ?? "";
-    return character.sets.includes(saved) ? "" : saved;
-  });
-  const availableStyles = character.sets.filter((_, i) =>
-    studioId === 2 || !moduleSets.some(set => set.variant === i));
-  const duplicateStyle = character.sets.includes(newSetTag.trim()) && !availableStyles.includes(newSetTag.trim());
+  const revealingGrid = useRef<HTMLDivElement | null>(null);
+  const [moduleSets, setModuleSets] = useState(() => restoreModuleSets(studioId, initialModuleSession?.moduleSets));
+  const displayedSets = pendingModuleSet ? [...moduleSets, pendingModuleSet] : moduleSets;
+  const [newSetTag, setNewSetTag] = useState(initialModuleSession?.newSetTag ?? "");
+  const { availableStyles, duplicateStyle, nextSet } = moduleSetOptions(studioId, moduleSets, newSetTag, selectedGridImage);
   const selectedView = views.find((view) => view.id === selectedViewId) ?? views[0];
   const editingView = views.find((view) => view.id === editingViewId) ?? null;
   const editingViewHistory: TurnaroundViewVersion[] = editingViewId
@@ -341,16 +329,18 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
   const [storageFailed, setStorageFailed] = useState(false);
   useEffect(() => {
+    if (preparingViews) return;
     const ok = writeJSON(TURNAROUND_MODULE_SESSION_KEY, moduleSession, workflowStorage());
     setStorageFailed(!ok);
     setSaveState("idle");
-  }, [moduleSession]);
+  }, [moduleSession, preparingViews]);
   useEffect(() => {
+    if (preparingViews) return;
     writeJSON(TURNAROUND_DRAFT_KEY, turnaround, workflowStorage());
-  }, [turnaround]);
+  }, [turnaround, preparingViews]);
 
   const saveProject = () => {
-    if (regeneratingViews.size || (expertTab === "modular" && !isModuleListConfirmed)) return;
+    if (viewsBusy || moduleSetsBusy || (expertTab === "modular" && !isModuleListConfirmed)) return;
     const includeParts = isModuleListConfirmed && isModuleScanComplete;
     const success = saveMobileDraft({
       studioId, selectedGridImage, stage: includeParts ? "modular" : "turnaround", turnaround,
@@ -363,29 +353,18 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     {saveState === "saved" ? <div className="space-y-2">
       <p role="status" className="text-[14px] leading-6 text-brand-primary">이 브라우저에 프로젝트를 저장했습니다.</p>
       <button type="button" onClick={() => onNavigate?.("projects")} className="np-primary-action flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-primary px-3 text-[14px] leading-6 text-black">내 프로젝트 보기 <ChevronRight size={16} /></button>
-    </div> : <button type="button" disabled={!!regeneratingViews.size} onClick={saveProject}
+    </div> : <button type="button" disabled={viewsBusy || moduleSetsBusy} onClick={saveProject}
       className="np-primary-action min-h-11 w-full rounded-lg bg-brand-primary px-3 text-[14px] leading-6 text-black">프로젝트에 저장</button>}
     <p className="text-[12px] leading-[18px] text-text-secondary">3D 모델링은 PC에서 이용할 수 있어요. 저장한 작업은 이 브라우저에서 이어갈 수 있습니다.</p>
   </div>;
   const openModules = () => {
+    if (viewsBusy) return;
     writeJSON(FLOW_KEY, { ...readFlow(), studioId, selectedGridImage, isModularSelected: true, isTurnaroundSelected: true, startTab: "modular" }, workflowStorage());
     setIsModularAccessible(true);
     setExpertTab("modular");
     setSaveState("idle");
   };
 
-
-  useEffect(() => {
-    if (!isModuleListConfirmed || expertTab !== "modular" || !shouldScrollToNewSetRef.current) return;
-    shouldScrollToNewSetRef.current = false;
-    const frame = window.requestAnimationFrame(() => {
-      latestModuleSetRef.current?.scrollIntoView({
-        block: "start",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [expertTab, isModuleListConfirmed, moduleSets.length]);
 
   const handleBackToPreviousStep = () => {
     if (typeof window !== "undefined") {
@@ -404,10 +383,26 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     onNavigate?.("full_workflow_chat");
   };
 
+  const viewTimers = useRef(new Set<number>());
+  useEffect(() => {
+    const timers = viewTimers.current;
+    return () => {
+      timers.forEach(timer => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+  const scheduleViewUpdate = (update: () => void, delay: number) => {
+    const timer = window.setTimeout(() => {
+      viewTimers.current.delete(timer);
+      update();
+    }, delay);
+    viewTimers.current.add(timer);
+  };
+
   const handleRegenerateView = (viewId: ViewId) => {
-    if (lockedViews.has(viewId)) return;
+    if (preparingViews || lockedViews.has(viewId) || regeneratingViews.has(viewId)) return;
     setRegeneratingViews((current) => new Set(current).add(viewId));
-    window.setTimeout(() => {
+    scheduleViewUpdate(() => {
       setRegeneratingViews((current) => {
         const next = new Set(current);
         next.delete(viewId);
@@ -417,17 +412,14 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleRegenerateAll = () => {
-    setIsGenerating(true);
+    if (viewsBusy) return;
     const unlocked = views.filter((view) => !lockedViews.has(view.id)).map((view) => view.id);
     setRegeneratingViews(new Set(unlocked));
-    window.setTimeout(() => {
-      setRegeneratingViews(new Set());
-      setIsGenerating(false);
-    }, 1000);
+    scheduleViewUpdate(() => setRegeneratingViews(new Set()), 1000);
   };
 
   const openViewModifier = (viewId: ViewId, prompt?: string) => {
-    if (lockedViews.has(viewId)) return;
+    if (preparingViews || lockedViews.has(viewId) || regeneratingViews.has(viewId)) return;
     const activeVersionId = viewVersions[viewId];
     const activeVersion = viewHistories[viewId]?.find((version) => version.id === activeVersionId);
     setSelectedViewId(viewId);
@@ -458,6 +450,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleViewEditPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (editingViewId && regeneratingViews.has(editingViewId)) return;
     if (!isViewAreaSelectionEnabled || !event.isPrimary || event.button !== 0 || viewPointer.current !== null) return;
     const point = getViewEditPoint(event);
     if (!point) return;
@@ -512,7 +505,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     };
 
     setRegeneratingViews((current) => new Set(current).add(viewId));
-    window.setTimeout(() => {
+    scheduleViewUpdate(() => {
       setViewHistories((current) => ({
         ...current,
         [viewId]: [...(current[viewId] ?? []), nextVersion],
@@ -562,7 +555,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleAutoCorrectConsistencyIssue = (issue: ConsistencyIssue) => {
-    if (correctingConsistencyIssueId || lockedViews.has(issue.targetView)) return;
+    if (correctingConsistencyIssueId || lockedViews.has(issue.targetView) || regeneratingViews.has(issue.targetView)) return;
 
     setCorrectingConsistencyIssueId(issue.id);
     setSelectedViewId(issue.targetView);
@@ -574,7 +567,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
         : `${current[issue.targetView].trim()}\n\n${issue.correctionPrompt}`,
     }));
 
-    window.setTimeout(() => {
+    scheduleViewUpdate(() => {
       setRegeneratingViews((current) => {
         const next = new Set(current);
         next.delete(issue.targetView);
@@ -599,7 +592,11 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
   const handleConfirmModuleList = () => {
     if (!isModuleScanComplete || !moduleParts.length || isModuleListConfirmed) return;
-    setModuleSets(current => current.length ? current : [makeModuleSet(studioId, 0, "", selectedGridImage)]);
+    if (!mobile && !baseSetShown.current) {
+      baseSetShown.current = true;
+      setVisibleParts(0);
+      setRevealingSet("base");
+    }
     setIsModuleListConfirmed(true);
     setIsBaseSetExpanded(true);
   };
@@ -614,24 +611,44 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleAddModuleSet = () => {
-    if (isAddingModuleSet) return;
-
-    const tag = newSetTag.trim();
-    if (!availableStyles.length || duplicateStyle) return;
-    const nextSet = makeModuleSet(studioId, moduleSets.length, tag, selectedGridImage);
-    if (studioId !== 2 && !availableStyles.includes(character.sets[nextSet.variant])) {
-      nextSet.variant = character.sets.indexOf(availableStyles[0]);
-      nextSet.tag = tag || character.sets[nextSet.variant];
-    }
-    setIsAddingModuleSet(true);
-    window.setTimeout(() => {
-      shouldScrollToNewSetRef.current = true;
-      setModuleSets((current) => [...current, nextSet]);
-      setNewSetTag("");
-      setIsAddingModuleSet(false);
-      setIsSetComposerOpen(false);
-    }, 720);
+    if (moduleSetsBusy || !nextSet) return;
+    setIsSetComposerOpen(false);
+    setVisibleParts(0);
+    setRevealingSet(nextSet);
   };
+
+  useEffect(() => {
+    const grid = revealingGrid.current;
+    if (!revealingSet || !grid) return;
+    if (revealingSet !== "base") grid.scrollIntoView({
+      block: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+    // Masked parts share a single source. Decode that source once on browsers
+    // where SVG images do not expose the HTML image decoder.
+    const maskedSources = new Map<string, Promise<void>>();
+    const images = Array.from(grid.children, async card => {
+      const image = card.querySelector("img");
+      if (image) return image.decode?.();
+      const url = card.querySelector("image")?.getAttribute("href");
+      if (!url) return;
+      if (!maskedSources.has(url)) {
+        const source = new Image();
+        source.src = url;
+        maskedSources.set(url, source.decode?.());
+      }
+      return maskedSources.get(url);
+    });
+    return startSequentialReveal(images, count => {
+      setVisibleParts(count);
+      if (count < images.length) return;
+      if (revealingSet !== "base") {
+        setModuleSets(current => [...current, revealingSet]);
+        setNewSetTag("");
+      }
+      setRevealingSet(null);
+    });
+  }, [revealingSet]);
 
   const openModuleImagePreview = (
     _event: React.MouseEvent<HTMLButtonElement>,
@@ -704,7 +721,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     type="button"
                     role="tab"
                     aria-selected={expertTab === "modular"}
-                    disabled={turnaroundHeaderTabState.isModularTabDisabled}
+                    disabled={viewsBusy || turnaroundHeaderTabState.isModularTabDisabled}
                     onClick={openModules}
                     title={
                       turnaroundHeaderTabState.isModularTabDisabled
@@ -728,13 +745,14 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
           className="col-start-1 row-start-1 shrink-0 !px-3 sm:!px-6 [&>div:first-child]:w-full sm:[&>div:first-child]:w-auto [&>div:last-child]:hidden sm:[&>div:last-child]:flex"
         />
 
+        {preparingViews && <span role="status" className="sr-only">턴어라운드 이미지 생성 중</span>}
         {mobile && expertTab === "turnaround" ? (
           <section className="mx-auto flex w-full max-w-[580px] flex-col gap-3 px-4 pb-5 pt-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[16px] font-semibold leading-6">{character.name} · 시안 {selectedGridImage + 1}</h2>
               <span className="text-[12px] leading-[18px] text-text-secondary">각도별 수정</span>
             </div>
-            <div className="relative h-[clamp(220px,32dvh,350px)] overflow-hidden rounded-xl bg-white">
+            <div inert={preparingViews} className="relative h-[clamp(220px,32dvh,350px)] overflow-hidden rounded-xl bg-white">
               <img className="h-full w-full object-contain p-2" src={selectedView.img} alt={`${character.name} ${selectedView.label}`} />
               <button type="button" onClick={event => openModuleImagePreview(event, source, "선택한 원본 시안")} className="absolute left-2 top-2 overflow-hidden rounded-lg border border-border-primary bg-white" aria-label="선택한 원본 시안 크게 보기">
                 <img src={source} alt="" className="h-12 w-16 object-contain" />
@@ -743,15 +761,16 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               <button type="button" onClick={event => openModuleImagePreview(event, selectedView.img, selectedView.label)} className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-lg bg-black/65 text-white" aria-label={selectedView.label + " 크게 보기"}>
                 <Maximize2 size={18} />
               </button>
+              {preparingViews && <PolygonSkeleton />}
             </div>
             <div className="grid grid-cols-4 gap-2" role="group" aria-label="각도 선택">
-              {views.map(view => <button type="button" key={view.id} aria-pressed={selectedViewId === view.id}
+              {views.map(view => <button type="button" key={view.id} disabled={preparingViews} aria-pressed={selectedViewId === view.id}
                 onClick={() => setSelectedViewId(view.id)}
                 className="min-h-11 rounded-lg border border-border-primary bg-surface-primary text-[14px] leading-6 aria-pressed:border-brand-primary aria-pressed:text-brand-primary">{view.label}</button>)}
             </div>
             <div className="flex items-center justify-between gap-2">
               <p className="text-[14px] leading-6">{selectedView.label} · {viewVersions[selectedView.id] ? `수정 ${viewVersions[selectedView.id]}` : "원본"}</p>
-              <button type="button" className="flex min-h-11 items-center gap-2 rounded-lg border border-border-primary px-4 text-[14px] leading-6"
+              <button type="button" disabled={preparingViews} className="flex min-h-11 items-center gap-2 rounded-lg border border-border-primary px-4 text-[14px] leading-6 disabled:opacity-45"
                 onClick={() => lockedViews.has(selectedView.id) ? toggleLock(selectedView.id) : openViewModifier(selectedView.id)}>
                 <Pencil size={16} />{selectedView.label} {lockedViews.has(selectedView.id) ? "잠금 해제" : "수정"}
               </button>
@@ -759,7 +778,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
             {viewVersions[selectedView.id] > 0 && <p className="break-words text-[12px] leading-[18px] text-text-secondary">{viewPrompts[selectedView.id]}</p>}
             <div className="grid grid-cols-[1fr_1.6fr] gap-2 border-t border-border-soft pt-3">
               <button type="button" className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-border-primary text-[14px] leading-6" onClick={handleBackToPreviousStep}><ChevronLeft size={16} />시안</button>
-              <button type="button" disabled={!!regeneratingViews.size} onClick={openModules}
+              <button type="button" disabled={viewsBusy} onClick={openModules}
                 className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-brand-primary/60 text-[14px] leading-6 text-brand-primary">
                 {isModuleListConfirmed ? "확정 목록 확인" : "모듈화 진행"}<ChevronRight size={16} />
               </button>
@@ -768,12 +787,12 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
           </section>
         ) : expertTab === "turnaround" ? (
           <div className="contents">
-            <section className="col-start-1 row-start-2 flex min-w-0 flex-col p-4 lg:overflow-hidden">
+            <section inert={preparingViews} className="col-start-1 row-start-2 flex min-w-0 flex-col p-4 lg:overflow-hidden">
               <div className="grid auto-rows-auto grid-cols-1 gap-3 sm:grid-cols-2 lg:min-h-0 lg:flex-1 lg:auto-rows-fr">
                 {views.map((view, index) => {
                   const isSelected = selectedViewId === view.id;
                   const isLocked = lockedViews.has(view.id);
-                  const isRegeneratingView = regeneratingViews.has(view.id) || isGenerating;
+                  const isRegeneratingView = !isLocked && regeneratingViews.has(view.id);
                   const consistencyArea = selectedConsistencyIssue?.areas[view.id];
                   const isSelectedIssueResolved = selectedConsistencyIssue
                     ? resolvedConsistencyIssues.has(selectedConsistencyIssue.id)
@@ -790,7 +809,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                         event.preventDefault();
                         setSelectedViewId(view.id);
                       }}
-                      initial={{ opacity: 0, y: 14 }}
+                      initial={preparingViews ? false : { opacity: 0, y: 14 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: index * 0.04 }}
                       className={`group relative flex min-h-0 flex-col overflow-hidden rounded-xl border bg-[#101216] p-3 text-left transition ${
@@ -802,10 +821,10 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                         <div>
                           <h2 className="text-[16px] font-semibold leading-6 text-white">{view.label} {viewVersions[view.id] > 0 && <span className="text-[12px] font-normal leading-[18px] text-brand-primary">수정 {viewVersions[view.id]}</span>}</h2>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className={`flex shrink-0 items-center gap-1.5 ${preparingViews ? "invisible" : ""}`}>
                           <button
                             type="button"
-                            disabled={isLocked}
+                            disabled={isLocked || isRegeneratingView}
                             onClick={(e) => {
                               e.stopPropagation();
                               openViewModifier(view.id);
@@ -829,11 +848,12 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                           </button>
                           <button
                             type="button"
+                            disabled={isRegeneratingView}
                             onClick={(e) => {
                               e.stopPropagation();
                               toggleLock(view.id);
                             }}
-                            className={`flex h-11 w-11 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
+                            className={`flex h-11 w-11 items-center justify-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-45 sm:h-8 sm:w-8 ${
                               isLocked
                                 ? "border-brand-primary/45 bg-brand-primary/10 text-brand-primary"
                                 : "border-[#2A2E36] bg-[#141518] text-neutral-300 hover:text-white"
@@ -851,9 +871,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                             <img
                               src={`${view.img}?version=${viewVersions[view.id]}`}
                               alt={`${character.name} ${view.label}`}
-                              className={`absolute inset-0 h-full w-full object-contain transition duration-300 ${
-                                isRegeneratingView ? "scale-95 opacity-30 blur-sm" : "opacity-100"
-                              }`}
+                              className="absolute inset-0 h-full w-full object-contain"
                             />
                             {consistencyArea && (
                               <div
@@ -867,12 +885,9 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                             )}
                           </div>
                         </div>
-                        {isRegeneratingView && (
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <span className="rounded-full border border-brand-primary/30 bg-black/55 px-3 py-1.5 text-[14px] font-medium text-brand-primary backdrop-blur-sm">
-                              {view.label} 뷰 재생성 중
-                            </span>
-                          </div>
+                        {preparingViews && <PolygonSkeleton />}
+                        {isRegeneratingView && editingViewId !== view.id && (
+                          <PolygonSkeleton label={`${view.label} 뷰 재생성 중`} />
                         )}
                       </div>
 
@@ -886,12 +901,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               <WorkflowSidebarHeader
                 title={`${selectedView.label} 뷰`}
                 action={
-                  <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-[#2A2E36] bg-white">
+                  <div className={`relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-[#2A2E36] bg-white ${preparingViews ? "invisible" : ""}`}>
                     <img
                       src={`${selectedView.img}?version=${viewVersions[selectedView.id]}`}
                       alt=""
                       className="h-full w-full object-contain p-1"
                     />
+                    {regeneratingViews.has(selectedView.id) && <PolygonSkeleton />}
                   </div>
                 }
               />
@@ -904,7 +920,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     <span className="flex-1 text-[14px] leading-6">{character.name} · 시안 {selectedGridImage + 1}<span className="block text-[12px] leading-[18px] text-text-secondary">원본 크게 보기</span></span>
                     <Maximize2 size={16} />
                   </button>
-                  <section className="rounded-xl border border-[#1F2329] bg-[#111317] p-3">
+                  <section hidden={preparingViews} className="rounded-xl border border-[#1F2329] bg-[#111317] p-3">
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <h3 className="flex items-center gap-2 text-[16px] font-medium text-white">
                         <Eye className="h-4 w-4 text-brand-primary" />
@@ -971,7 +987,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               </div>
                               <button
                                 type="button"
-                                disabled={isResolved || isCorrecting || isTargetLocked || correctingConsistencyIssueId !== null}
+                                disabled={isResolved || isCorrecting || isTargetLocked || regeneratingViews.has(issue.targetView) || correctingConsistencyIssueId !== null}
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   handleAutoCorrectConsistencyIssue(issue);
@@ -1031,6 +1047,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               alt={`${previewView.label} 이미지`}
                               className="h-full w-full object-contain p-2"
                             />
+                            {regeneratingViews.has(previewView.id) && <PolygonSkeleton />}
                             <button
                               type="button"
                               onClick={() => movePreviewView(-1)}
@@ -1057,6 +1074,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                                 disabled={
                                   correctingConsistencyIssueId !== null ||
                                   lockedViews.has(selectedConsistencyIssue.targetView) ||
+                                  regeneratingViews.has(selectedConsistencyIssue.targetView) ||
                                   resolvedConsistencyIssues.has(selectedConsistencyIssue.id)
                                 }
                                 className="np-primary-action flex h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-primary px-2 text-[14px] font-medium text-black transition hover:bg-[#F0B43A] disabled:cursor-not-allowed disabled:opacity-50"
@@ -1071,7 +1089,8 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               <button
                                 type="button"
                                 onClick={() => handleAddConsistencyIssueToPrompt(selectedConsistencyIssue)}
-                                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#2A2E36] bg-[#141518] px-2 text-[14px] font-medium text-neutral-300 transition hover:text-white"
+                                disabled={lockedViews.has(selectedConsistencyIssue.targetView) || regeneratingViews.has(selectedConsistencyIssue.targetView)}
+                                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[#2A2E36] bg-[#141518] px-2 text-[14px] font-medium text-neutral-300 transition hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 <MessageSquarePlus className="h-4 w-4" />
                                 수정 요청
@@ -1102,7 +1121,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               <div className="space-y-2 border-t border-[#1F2329] p-4">
                 {saveState === "error" && <p role="alert" className="text-[14px] leading-6 text-red-400">저장하지 못했습니다. 저장 공간을 확인해 주세요.</p>}
                 {saveState === "saved" ? <button type="button" onClick={() => onNavigate?.("projects")} className="min-h-11 w-full text-[14px] leading-6 text-brand-primary">저장 완료 · 내 프로젝트 보기</button> :
-                  <button type="button" disabled={!!regeneratingViews.size} onClick={saveProject} className="min-h-11 w-full rounded-lg border border-border-primary text-[14px] leading-6">프로젝트에 저장</button>}
+                  <button type="button" disabled={viewsBusy} onClick={saveProject} className="min-h-11 w-full rounded-lg border border-border-primary text-[14px] leading-6 disabled:opacity-45">프로젝트에 저장</button>}
                 <div className="flex gap-2">
                   <button
                     onClick={handleBackToPreviousStep}
@@ -1111,6 +1130,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     <ChevronLeft className="h-4 w-4" /> 이전
                   </button>
                   <button
+                    disabled={viewsBusy}
                     onClick={() => {
                       if (shouldProceedToModular) {
                         openModules();
@@ -1118,7 +1138,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       }
                       startModeling("turnaround");
                     }}
-                    className="np-primary-action flex w-[68%] items-center justify-center gap-2 rounded-xl bg-brand-primary py-3.5 text-[14px] font-medium text-black transition hover:bg-[#F0B43A]"
+                    className="np-primary-action flex w-[68%] items-center justify-center gap-2 rounded-xl bg-brand-primary py-3.5 text-[14px] font-medium text-black transition hover:bg-[#F0B43A] disabled:opacity-45"
                   >
                     {shouldProceedToModular ? "모듈화 진행" : "모델링 진행"}
                     <ChevronLeft className="h-4 w-4 rotate-180" />
@@ -1169,22 +1189,26 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   </div>
                   <div
                     id="module-base-parts"
+                    ref={revealingBase ? revealingGrid : undefined}
+                    aria-busy={revealingBase}
                     className={`${isBaseSetExpanded ? "grid" : "hidden"} grid-cols-2 gap-3 sm:grid-cols-3 lg:grid`}
                   >
-                    {moduleParts.map((part) => {
+                    {moduleParts.map((part, index) => {
                       const { src, mask } = setPartPreview(studioId, selectedGridImage, part);
+                      const waiting = revealingBase && index >= visibleParts;
                       return <figure key={`base-${part.id}`} className="min-w-0 overflow-hidden rounded-xl border border-[#1F2329] bg-[#141518]">
                         <button
                           type="button"
+                          disabled={waiting}
                           onClick={(event) => openModuleImagePreview(event, src, `기본 세트 · ${part.label}`, mask)}
                           aria-label={`${part.label} 크게 보기`}
                           className="group relative flex h-[110px] w-full items-center justify-center overflow-hidden bg-white p-2 sm:h-[120px] lg:h-[100px]"
                         >
                           {mask ? <MaskedPart part={mask} source={src} /> :
-                            <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" />}
-                          <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
+                            <img src={src} alt="" loading={revealingBase ? "eager" : "lazy"} className="h-full w-full object-contain" />}
+                          {waiting ? <PolygonSkeleton /> : <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
                             <Maximize2 className="h-4 w-4" />
-                          </span>
+                          </span>}
                         </button>
                         <figcaption className="break-words px-3 py-2 text-[14px] leading-6 text-neutral-200">
                           {part.label}
@@ -1204,7 +1228,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   <button
                     type="button"
                     onClick={() => setIsSetComposerOpen((current) => !current)}
-                    disabled={isAddingModuleSet || availableStyles.length === 0}
+                    disabled={moduleSetsBusy || availableStyles.length === 0}
                     aria-expanded={isSetComposerOpen}
                     aria-controls="module-set-composer"
                     className="flex min-h-11 items-center gap-1.5 rounded-lg border border-[#2A2E36] bg-[#141518] px-3 text-[14px] leading-6 text-neutral-200 transition hover:border-brand-primary/50 hover:text-white disabled:opacity-50"
@@ -1221,7 +1245,6 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       event.preventDefault();
                       handleAddModuleSet();
                     }}
-                    aria-busy={isAddingModuleSet}
                     className="mt-4 rounded-xl border border-[#2A2E36] bg-[#141518] p-4"
                   >
                     <label htmlFor="new-module-set-tag" className="text-[14px] leading-6 text-neutral-200">새 세트의 스타일</label>
@@ -1229,19 +1252,18 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       <input
                         id="new-module-set-tag"
                         autoFocus
+                        required
                         value={newSetTag}
                         onChange={(event) => setNewSetTag(event.target.value)}
-                        disabled={isAddingModuleSet}
-                        placeholder="생각하는 세트를 설명해주세요"
+                        placeholder="원하는 스타일을 입력하거나 아래에서 선택하세요"
                         className="h-11 min-w-0 flex-1 rounded-lg border border-[#2A2E36] bg-[#050505] px-3 text-[14px] leading-6 text-white outline-none focus:border-brand-primary disabled:opacity-60"
                       />
                       <button
                         type="submit"
-                        disabled={isAddingModuleSet || duplicateStyle}
+                        disabled={!nextSet}
                         className="np-primary-action flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-primary px-5 text-[14px] leading-6 text-black transition disabled:opacity-60"
                       >
-                        {isAddingModuleSet ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
-                        {isAddingModuleSet ? "세트 생성 중" : "세트 생성"}
+                        <Sparkles className="h-4 w-4" /> 세트 생성
                       </button>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="추천 세트">
@@ -1251,7 +1273,6 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                           key={suggestion}
                           type="button"
                           onClick={() => setNewSetTag(suggestion)}
-                          disabled={isAddingModuleSet}
                           aria-pressed={newSetTag === suggestion}
                           className={`min-h-9 rounded-full border px-3 text-[12px] leading-[18px] transition disabled:opacity-50 ${
                             newSetTag === suggestion
@@ -1264,17 +1285,17 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       ))}
                     </div>
                     <p role="status" className="mt-2 text-[12px] leading-[18px] text-neutral-400">
-                      {duplicateStyle ? "이미 생성한 스타일입니다. 다른 스타일을 선택해 주세요." : isAddingModuleSet ? "기본 부품을 바탕으로 새 세트를 구성하고 있습니다." : "기본 세트와 같은 부품 순서로 생성됩니다."}
+                      {duplicateStyle ? "이미 생성한 스타일입니다. 다른 스타일을 선택해 주세요." : "기본 세트와 같은 부품 순서로 생성됩니다."}
                     </p>
                   </form>
                 )}
 
                 <div className="mt-5 space-y-6">
-                  {moduleSets.map((set, setIndex) => (
+                  {displayedSets.map((set) => (
                     <section
                       key={set.id}
-                      ref={setIndex === moduleSets.length - 1 ? latestModuleSetRef : undefined}
-                      aria-label={`${set.title} 모듈 세트`}
+                      aria-busy={set === pendingModuleSet}
+                      aria-label={set === pendingModuleSet ? "모듈 세트 생성 중" : `${set.title} 모듈 세트`}
                       className="scroll-mt-6 rounded-xl border border-[#1F2329] bg-[#141518] p-3 sm:p-4"
                     >
                       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1283,7 +1304,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                           <h3 className="text-[16px] font-semibold leading-6 text-white">{set.title}</h3>
                           <span className="text-[12px] leading-[18px] text-neutral-400">{moduleParts.length}개 부품</span>
                           {studioId !== 2 && (
-                            <button type="button" className="ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-[14px] leading-6 text-brand-primary hover:bg-brand-primary/10"
+                            <button type="button" disabled={set === pendingModuleSet} className="ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-[14px] leading-6 text-brand-primary hover:bg-brand-primary/10 disabled:opacity-50"
                               onClick={() => {
                                 const angles = studioOutfitViews(studioId, set.variant);
                                 setModuleImagePreview({ title: (set.tag.trim() || set.title) + " · 착용 모습", src: angles[1], angles });
@@ -1296,18 +1317,21 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                           <label htmlFor={`module-tag-${set.id}`} className="shrink-0 text-[12px] leading-[18px] text-neutral-400">스타일</label>
                           <input
                             id={`module-tag-${set.id}`}
+                            disabled={set === pendingModuleSet}
                             value={set.tag}
                             onChange={(event) => handleUpdateModuleSetTag(set.id, event.target.value)}
                             className="h-11 min-w-0 flex-1 rounded-lg border border-[#2A2E36] bg-[#050505] px-3 text-[14px] leading-6 text-neutral-200 outline-none focus:border-brand-primary"
                           />
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                        {moduleParts.map((part) => {
-                          const { src, mask, label } = getModuleSetImage(set.variant ?? setIndex, part);
+                      <div ref={set === pendingModuleSet ? revealingGrid : undefined} className="grid scroll-mb-28 scroll-mt-24 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        {moduleParts.map((part, index) => {
+                          const { src, mask, label } = getModuleSetImage(set.variant, part);
+                          const waiting = set === pendingModuleSet && index >= visibleParts;
                           return <figure key={`${set.id}-${part.id}`} className="min-w-0 overflow-hidden rounded-lg border border-[#1F2329] bg-[#181A1F]">
                             <button
                               type="button"
+                              disabled={waiting}
                               onClick={(event) => openModuleImagePreview(
                                 event,
                                 src,
@@ -1318,10 +1342,10 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               className="group relative flex h-[112px] w-full items-center justify-center overflow-hidden bg-white p-2 sm:h-[130px] lg:h-[150px] 2xl:h-[170px]"
                             >
                               {mask ? <MaskedPart part={mask} source={src} /> :
-                                <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" />}
-                              <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
+                                <img src={src} alt="" loading={set === pendingModuleSet ? "eager" : "lazy"} className="h-full w-full object-contain" />}
+                              {waiting ? <PolygonSkeleton /> : <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
                                 <Maximize2 className="h-4 w-4" />
-                              </span>
+                              </span>}
                             </button>
                             <figcaption className="break-words px-3 py-2 text-[14px] leading-6 text-neutral-200">
                               {label}{mask && <span className="block text-[12px] leading-[18px] text-text-secondary">원본 영역 유지</span>}
@@ -1331,7 +1355,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       </div>
                     </section>
                   ))}
-                  {moduleSets.length === 0 && (
+                  {displayedSets.length === 0 && (
                     <p className="rounded-xl border border-dashed border-[#2A2E36] px-4 py-10 text-center text-[14px] leading-6 text-neutral-400">
                       세트를 추가해 기본 부품의 새로운 스타일을 만들어 보세요.
                     </p>
@@ -1345,19 +1369,19 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                 <button
                   type="button"
                   onClick={handleBackToModuleList}
-                  disabled={isAddingModuleSet}
+                  disabled={moduleSetsBusy}
                   className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#2A2E36] bg-[#141518] px-3 text-[14px] leading-6 text-neutral-200 transition hover:border-brand-primary/50 disabled:opacity-50 sm:px-5"
                 >
                   <ChevronLeft className="h-4 w-4" /> 기본 부품 수정
                 </button>
                 <button type="button" onClick={saveState === "saved" ? () => onNavigate?.("projects") : saveProject}
-                  disabled={isAddingModuleSet} className="ml-auto min-h-11 rounded-lg border border-border-primary px-5 text-[14px] leading-6 text-brand-primary">
+                  disabled={moduleSetsBusy} className="ml-auto min-h-11 rounded-lg border border-border-primary px-5 text-[14px] leading-6 text-brand-primary disabled:opacity-50">
                   {saveState === "saved" ? "저장 완료 · 내 프로젝트 보기" : "프로젝트에 저장"}
                 </button>
                 <button
                   type="button"
                   onClick={() => startModeling("modular")}
-                  disabled={isAddingModuleSet}
+                  disabled={moduleSetsBusy}
                   className="np-primary-action flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-primary px-6 text-[14px] leading-6 text-black transition disabled:opacity-50 sm:min-w-[160px]"
                 >
                   모델링 진행 <ChevronRight className="h-4 w-4" />
@@ -1469,12 +1493,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               : "border-[#2A2E36] bg-[#111317] hover:border-[#555A64]"
                           }`}
                         >
-                          <div className="aspect-[4/3] bg-white">
+                          <div className="relative aspect-[4/3] bg-white">
                             <img
                               src={`${view.img}?version=${viewVersions[view.id]}`}
                               alt=""
                               className="h-full w-full object-contain p-1"
                             />
+                            {regeneratingViews.has(view.id) && <PolygonSkeleton />}
                           </div>
                           <span className={`px-3 text-[15px] font-medium ${isActive ? "text-brand-primary" : "text-white"}`}>
                             {view.label}
@@ -1490,6 +1515,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       alt={`${previewView.label} 이미지`}
                       className="h-full w-full object-contain p-4"
                     />
+                    {regeneratingViews.has(previewView.id) && <PolygonSkeleton />}
                     <button
                       type="button"
                       onClick={() => movePreviewView(-1)}
@@ -1593,9 +1619,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
                       </div>
                       {regeneratingViews.has(editingViewId) && (
-                        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
-                          <LoadingIndicator size="md" label="수정 이미지 생성 중" layout="stacked" />
-                        </div>
+                        <PolygonSkeleton className="z-30" label="수정 이미지 생성 중" />
                       )}
                     </div>
 

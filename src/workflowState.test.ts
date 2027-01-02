@@ -34,6 +34,13 @@ assert.deepEqual(project.viewerImages, [
   "/images/orc_3DF/orc_00_3dF04.png",
 ]);
 assert.equal(project.tags.includes("#4개모듈세트"), true);
+assert.equal(project.selectedModuleSetId, "01");
+assert.deepEqual(project.workflowAssets.moduleSetImages, [
+  "/images/orc_3DF/orc_01_3dF01.png",
+  "/images/orc_3DF/orc_02_3dF01.png",
+  "/images/orc_3DF/orc_03_3dF01.png",
+  "/images/orc_3DF/orc_04_3dF01.png",
+]);
 assert.equal(project.tags.includes("#500K"), true);
 assert.equal(project.sourceWorkId, "orc-demo");
 assert.equal(project.polygonCount, 500000);
@@ -44,6 +51,12 @@ assert.equal(projectPolygonCount({ tags: ["#오크", "#150K"] }), 150000);
 assert.equal(projectPolygonCount({ polygonCount: 214000, tags: ["#500K"] }), 214000);
 assert.equal(projectPolygonCount({ polygonCount: -1 }), 500000);
 
+const baseOnly = createGeneratedProject("기본 오크", 0, 150000);
+assert.equal(baseOnly.selectedModuleSetId, undefined);
+assert.deepEqual(baseOnly.workflowAssets.moduleSetImages, []);
+assert.deepEqual(baseOnly.viewerImages, project.viewerImages);
+assert.deepEqual(baseOnly.tags, ["#오크", "#3D모델링", "#150K"]);
+
 for (const studioId of [1, 3, 4, 5, 6] as const) {
   const character = studioCharacter(studioId);
   const project = createGeneratedProject("저장된 모델", 0, 150000, {
@@ -53,6 +66,7 @@ for (const studioId of [1, 3, 4, 5, 6] as const) {
   assert.equal(project.image, studioViews(studioId, 1)[0]);
   assert.equal(project.workflowAssets.finalModelImage, studioViews(studioId, 1)[0]);
   assert.equal(project.selectedModuleSetId, undefined);
+  assert.deepEqual(project.workflowAssets.moduleSetImages, []);
   assert.deepEqual(project.workflowAssets.sourceImages, [studioSource(studioId, 1)]);
   assert.deepEqual(project.referenceImages, character.references);
   assert.ok(project.tags.includes(character.tag));
@@ -73,6 +87,23 @@ const preview = {
   moduleSession: modules, promptSession: { prompt: "전투 오크", references: [2, 4] },
   renderPrompt: "생성하지 않고 닫은 프롬프트",
 };
+// An empty set list must clear a prior selection without losing confirmed parts.
+const noSets = createGeneratedProject("기본 부품만 확정", 0, 150000, {
+  ...preview, moduleSetImages: preview.viewerImages,
+});
+assert.equal(noSets.selectedModuleSetId, undefined);
+assert.deepEqual(noSets.workflowAssets.moduleSetImages, []);
+assert.deepEqual(noSets.tags, baseOnly.tags);
+assert.deepEqual(noSets.moduleSession, modules);
+
+const oneSet = createGeneratedProject("사용자 추가 세트", 1, 150000, {
+  ...preview, selectedModuleSetId: "set-01", moduleSetImages: preview.viewerImages,
+  moduleSession: { ...modules, moduleSets: [{ id: "set-01", variant: 2, tag: preview.moduleSetTitle }] },
+});
+assert.equal(oneSet.selectedModuleSetId, "set-01");
+assert.deepEqual(oneSet.workflowAssets.moduleSetImages, ["/images/orc_3DF/orc_03_3dF01.png"]);
+assert.ok(oneSet.tags.includes("#1개모듈세트"));
+assert.ok(oneSet.tags.includes("#습격전투세트"));
 const restored = JSON.parse(JSON.stringify(createGeneratedProject("저장한 오크", 4, 214000, preview)));
 assert.deepEqual(restored.workflowAssets.sourceImages, ["/images/orc/orc_create02.png"]);
 assert.equal(restored.selectedGridImage, 1);

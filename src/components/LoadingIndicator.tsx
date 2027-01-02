@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import {
   getLoadingIndicatorColorClass,
   LOADING_INDICATOR_SIZE_CLASSES,
@@ -21,14 +20,14 @@ export default function LoadingIndicator({
   layout = "inline",
   className = "",
 }: LoadingIndicatorProps) {
-  const spinner = (
-    <Loader2
+  const glint = (
+    <span
       aria-hidden="true"
-      className={`${LOADING_INDICATOR_SIZE_CLASSES[size]} shrink-0 animate-spin ${getLoadingIndicatorColorClass(tone)}`}
+      className={`np-polygon-glint ${LOADING_INDICATOR_SIZE_CLASSES[size]} shrink-0 ${getLoadingIndicatorColorClass(tone)}`}
     />
   );
 
-  if (!label) return spinner;
+  if (!label) return glint;
 
   return (
     <div
@@ -38,8 +37,8 @@ export default function LoadingIndicator({
         layout === "stacked" ? "flex-col gap-3 text-center" : "gap-2"
       } ${className}`}
     >
-      {spinner}
-      <span className="text-[15px] font-medium text-white">{label}</span>
+      {glint}
+      <span className="text-[14px] leading-6 text-white">{label}</span>
     </div>
   );
 }

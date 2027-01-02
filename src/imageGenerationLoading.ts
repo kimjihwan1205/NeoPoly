@@ -1,19 +1,17 @@
-export const IMAGE_GENERATION_LOADING_MS = 1600;
+import { REVEAL_GAP_MS, startSequentialReveal } from "./sequentialReveal";
+import { CONCEPT_BATCH_SIZE } from "./studioCharacters";
 
-type ImageGenerationLoadingOptions = {
-  setLoading: (loading: boolean) => void;
-  onComplete: () => void;
-  schedule?: (callback: () => void, delay: number) => unknown;
-};
+// The last card finishes at the original deadline. Earlier cards dissolve
+// at the same cadence as module previews, without delaying the whole batch.
+export const IMAGE_GENERATION_LOADING_MS = 5600;
+export const IMAGE_EDIT_LOADING_MS = 2400;
+export const conceptDuration = (slot: number) =>
+  IMAGE_GENERATION_LOADING_MS - (CONCEPT_BATCH_SIZE - 1 - slot) * REVEAL_GAP_MS;
 
-export const startImageGenerationLoading = ({
-  setLoading,
-  onComplete,
-  schedule = (callback, delay) => window.setTimeout(callback, delay),
-}: ImageGenerationLoadingOptions) => {
-  setLoading(true);
-  return schedule(() => {
-    onComplete();
-    setLoading(false);
-  }, IMAGE_GENERATION_LOADING_MS);
-};
+export function startImageGenerationLoading(
+  images: readonly HTMLImageElement[],
+  onShow: (count: number) => void,
+) {
+  const loading = images.map(image => image.decode?.() ?? Promise.resolve());
+  return startSequentialReveal(loading, onShow, conceptDuration(0));
+}

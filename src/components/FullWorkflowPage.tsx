@@ -45,12 +45,14 @@ import NewProjectModal from "./NewProjectModal";
 import WorkflowHeader from "./WorkflowHeader";
 import WorkflowSidebarHeader from "./WorkflowSidebarHeader";
 import LoadingIndicator from "./LoadingIndicator";
+import { MediaLoading } from "./MediaLoading";
+import { PolygonSkeleton } from "./PolygonSkeleton";
 import {
   requestModelGeneration,
   requestTurnaroundFlow,
   resolveImageWorkflowNextStep,
 } from "../workflowState";
-import { IMAGE_GENERATION_LOADING_MS, startImageGenerationLoading } from "../imageGenerationLoading";
+import { conceptDuration, IMAGE_EDIT_LOADING_MS, startImageGenerationLoading } from "../imageGenerationLoading";
 import { TURNAROUND_MODULE_SESSION_KEY } from "../turnaroundModuleSession";
 import {
   buildResumePrompt,
@@ -74,7 +76,29 @@ import { ASSETS } from "../App";
 /** Conversation and prompt kept while the later stages are open, so "이전" returns to the same work. */
 const PROMPT_SESSION_KEY = "neopoly:prompt-session";
 const conceptSlots = Array.from({ length: CONCEPT_BATCH_SIZE }, (_, i) => i);
-const conceptBatchClass = "grid grid-cols-2 gap-3 scroll-mt-2 md:h-full md:min-h-[400px] md:shrink-0 md:grid-rows-2 md:scroll-mt-0 md:py-4 lg:gap-4 lg:py-6 2xl:gap-5 2xl:py-8";
+const conceptBatchClass = "scroll-mt-2 md:h-full md:min-h-[400px] md:shrink-0 md:scroll-mt-0 md:py-4 lg:py-6 2xl:py-8";
+
+function ConceptImage({ src, index, covered }: { src: string; index: number; covered: boolean }) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  return (
+    <>
+      <img
+        referrerPolicy="no-referrer"
+        src={src}
+        alt={`생성 이미지 ${index + 1}`}
+        onLoad={() => setStatus("loaded")}
+        onError={() => setStatus("error")}
+        className="absolute inset-0 h-full w-full object-contain"
+      />
+      {!covered && status === "loading" && <PolygonSkeleton />}
+      {status === "error" && (
+        <span className="absolute inset-0 grid place-items-center bg-[#141518] p-3 text-center text-[14px] text-white">
+          시안을 불러오지 못했습니다.
+        </span>
+      )}
+    </>
+  );
+}
 
 interface PromptSession {
   studioId?: StudioId;
@@ -252,8 +276,15 @@ export default function FullWorkflowPage({
   }, [workflowStep, activeProject]);
   const [selectedGridImage, setSelectedGridImage] = useState<number | null>(null);
   const [generatedImageCount, setGeneratedImageCount] = useState(CONCEPT_BATCH_SIZE);
-  const [isGeneratingInitialImages, setIsGeneratingInitialImages] = useState(false);
-  const [isGeneratingMoreImages, setIsGeneratingMoreImages] = useState(false);
+  const [generating, setGenerating] = useState<"initial" | "more" | null>(null);
+  const isGeneratingInitialImages = generating === "initial";
+  const isGeneratingMoreImages = generating === "more";
+  const [visibleSlots, setVisibleSlots] = useState(0);
+  const nextDissolve = useRef(0);
+  const editTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => {
+    window.clearTimeout(editTimer.current);
+  }, []);
   const pendingBatch = useRef<HTMLDivElement>(null);
   const imageGrid = useRef<HTMLDivElement>(null);
   const [rightPanelMode, setRightPanelMode] = useState<"prompt" | "expert">("prompt");
@@ -348,7 +379,10 @@ export default function FullWorkflowPage({
     setSelectedReferences(remaining);
     setHasUnsavedChanges(true);
   };
-  const hasSelectedGeneratedImage = selectedGridImage !== null;
+  // A visible card can be selected straight away. Only complete groups of
+  // four are persisted, so the remaining slots cannot reappear after cancel.
+  const hasSelectedGeneratedImage = selectedGridImage !== null &&
+    !isGeneratingInitialImages && selectedGridImage < generatedImageCount;
   const hasGeneratedImageSelection = generatedImageSelectionDraft.length >= 3;
   const editingGeneratedImageHistory: GeneratedImageHistoryVersion[] =
     editingGeneratedImage === null
@@ -432,15 +466,39 @@ export default function FullWorkflowPage({
   };
 
   useEffect(() => {
-    if (!isGeneratingMoreImages || workflowStep !== "image-generation") return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    pendingBatch.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "instant" : "smooth" });
-    const timer = window.setTimeout(() => {
-      setGeneratedImageCount((current) => current + CONCEPT_BATCH_SIZE);
-      setIsGeneratingMoreImages(false);
-    }, IMAGE_GENERATION_LOADING_MS);
-    return () => window.clearTimeout(timer);
-  }, [isGeneratingMoreImages, workflowStep]);
+    const batch = pendingBatch.current;
+    if (!generating || !batch || workflowStep !== "image-generation") return;
+    if (generating === "more") {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      batch.scrollIntoView({ block: "start", behavior: reducedMotion ? "instant" : "smooth" });
+    }
+    nextDissolve.current = 0;
+    const images = Array.from(batch.querySelectorAll("img"));
+    return startImageGenerationLoading(images, count => {
+      if (count < CONCEPT_BATCH_SIZE) {
+        setVisibleSlots(count);
+        return;
+      }
+      if (generating === "more") {
+        setGeneratedImageCount(current => current + CONCEPT_BATCH_SIZE);
+      } else {
+        setHasGeneratedImages(true);
+        setHasReturnedFromGeneratedStep(false);
+        setHasUnsavedChanges(false);
+      }
+      setVisibleSlots(0);
+      setGenerating(null);
+    });
+  }, [generating, workflowStep]);
+
+  // A late download may miss its dissolve. In that case keep the remaining
+  // overlays opaque and let the ordered decoder release them one by one.
+  const canDissolve = (slot: number) => {
+    const image = pendingBatch.current?.querySelectorAll("img")[slot];
+    if (slot !== nextDissolve.current || !image?.complete || !image.naturalWidth) return false;
+    nextDissolve.current++;
+    return true;
+  };
 
   // Bring the saved choice back into view without scrolling on every selection.
   useEffect(() => {
@@ -452,11 +510,11 @@ export default function FullWorkflowPage({
     <button
       type="button"
       disabled={isGeneratingMoreImages || isGeneratingInitialImages}
-      onClick={() => setIsGeneratingMoreImages(true)}
+      onClick={() => setGenerating("more")}
       className="flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-brand-primary/45 bg-brand-primary/10 px-3 py-2 text-[14px] font-medium leading-6 text-brand-primary transition hover:border-brand-primary hover:bg-brand-primary/15 disabled:cursor-wait disabled:opacity-60 md:min-h-10 md:w-auto"
     >
       {isGeneratingMoreImages ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
-      {isGeneratingMoreImages ? "추가 생성 중" : `${CONCEPT_BATCH_SIZE}장 더 생성`}
+      {CONCEPT_BATCH_SIZE}장 더 생성
     </button>
   );
 
@@ -536,7 +594,7 @@ export default function FullWorkflowPage({
   };
 
   const handleRegenerateGeneratedImage = () => {
-    if (editingGeneratedImage === null || !generatedImageEditDraft.trim()) return;
+    if (editingGeneratedImage === null || regeneratingImageIndex !== null || !generatedImageEditDraft.trim()) return;
 
     const imageIndex = editingGeneratedImage;
     const editPrompt = generatedImageEditDraft.trim();
@@ -549,20 +607,22 @@ export default function FullWorkflowPage({
       selection: editSelection,
     };
 
+    // Clear this editor's selection now. The user may open another card
+    // while the new version finishes in the background.
+    setGeneratedImageEditDraft(editPrompt);
+    setGeneratedImageSelectionDraft([]);
+    setIsImageAreaSelectionEnabled(false);
+    setIsDrawingImageArea(false);
     setRegeneratingImageIndex(imageIndex);
 
-    window.setTimeout(() => {
+    editTimer.current = window.setTimeout(() => {
       setGeneratedImageHistories((current) => ({
         ...current,
         [imageIndex]: [...(current[imageIndex] ?? []), nextVersion],
       }));
       setGeneratedImageVersions((current) => ({ ...current, [imageIndex]: nextVersionId }));
-      setGeneratedImageEditDraft(editPrompt);
-      setGeneratedImageSelectionDraft([]);
-      setIsImageAreaSelectionEnabled(false);
-      setIsDrawingImageArea(false);
       setRegeneratingImageIndex(null);
-    }, 1400);
+    }, IMAGE_EDIT_LOADING_MS);
   };
 
   const handleToggleTurnaround = () => {
@@ -599,7 +659,7 @@ export default function FullWorkflowPage({
   };
 
   const saveImageStep = () => {
-    if (selectedGridImage===null) return;
+    if (!hasSelectedGeneratedImage) return;
     setNotice(savePromptSession() && saveMobileDraft({stage:"image",studioId:target,selectedGridImage}) ?
       "프로젝트에 저장했습니다. 내 프로젝트에서 이어갈 수 있어요." : "저장 공간을 확인해 주세요.");
   };
@@ -658,12 +718,14 @@ export default function FullWorkflowPage({
 
   const getGeneratedImageSource = (imageIndex: number) => studioSource(target, imageIndex);
 
-  const renderConceptCard = (i: number) => {
+  const renderConceptCard = (i: number, pending: boolean) => {
     const source = getGeneratedImageSource(i);
+    const src = `${source}?edit=${generatedImageVersions[i] ?? 0}&slot=${i}`;
     const saved = savedImages.has(source);
     return (
       <div
-        key={i}
+        inert={pending}
+        aria-hidden={pending}
         role="button"
         aria-label={`시안 ${i+1} 선택`}
         aria-pressed={selectedGridImage===i}
@@ -679,12 +741,7 @@ export default function FullWorkflowPage({
           selectedGridImage === i ? "border-brand-primary" : "border-[#1F2329] hover:border-[#555A64]"
         } ${regeneratingImageIndex === i ? "cursor-wait" : ""}`}
       >
-        <img
-          referrerPolicy="no-referrer"
-          src={`${source}?edit=${generatedImageVersions[i] ?? 0}&slot=${i}`}
-          alt={`생성 이미지 ${i + 1}`}
-          className="absolute inset-0 h-full w-full object-contain"
-        />
+        <ConceptImage key={src} src={src} index={i} covered={pending} />
 
         {/* Status Badge */}
         <div className="absolute top-4 left-4 flex items-center gap-2 z-10">
@@ -741,10 +798,8 @@ export default function FullWorkflowPage({
           </div>
         </div>
 
-        {regeneratingImageIndex === i && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
-            <LoadingIndicator size="md" label="수정 시안 생성 중" layout="stacked" />
-          </div>
+        {regeneratingImageIndex === i && editingGeneratedImage !== i && (
+          <PolygonSkeleton className="z-20" label="수정 시안 생성 중" />
         )}
       </div>
     );
@@ -880,7 +935,10 @@ export default function FullWorkflowPage({
   };
 
   const returnToPrompt = () => {
-    setIsGeneratingMoreImages(false);
+    if (isGeneratingInitialImages) setHasGeneratedImages(false);
+    if (!hasSelectedGeneratedImage) setSelectedGridImage(null);
+    setGenerating(null);
+    setVisibleSlots(0);
     setWorkflowStep("prompt");
     setRightPanelMode("prompt");
     setHasReturnedFromGeneratedStep(true);
@@ -889,24 +947,18 @@ export default function FullWorkflowPage({
 
   const handleGenerateImage = () => {
     if (isGeneratingInitialImages) return;
+    window.clearTimeout(editTimer.current);
+    setRegeneratingImageIndex(null);
     const prompt = finishWritingPrompt();
     if (!resumedProject && !selectedReferences.length) chooseTarget(studioPromptId(prompt));
     setWorkflowStep("image-generation");
     setSelectedGridImage(null);
+    setIsTurnaroundSelected(false);
+    setIsModularSelected(false);
     setGeneratedImageVersions({});
     setGeneratedImageHistories({});
     setGeneratedImageCount(CONCEPT_BATCH_SIZE);
-    startImageGenerationLoading({
-      setLoading: setIsGeneratingInitialImages,
-      onComplete: () => {
-        setHasGeneratedImages(true);
-        setHasReturnedFromGeneratedStep(false);
-        setHasUnsavedChanges(false);
-        setSelectedGridImage(null);
-        setIsTurnaroundSelected(false);
-        setIsModularSelected(false);
-      },
-    });
+    setGenerating("initial");
   };
 
   const handleSend = (text: string) => {
@@ -1117,34 +1169,38 @@ export default function FullWorkflowPage({
                   currentStep="image-generation"
                   actions={<>
                     {!mobile && !isGeneratingInitialImages && generateMoreButton}
-                    <button disabled={selectedGridImage===null} onClick={saveImageStep} className="whitespace-nowrap rounded-lg border border-border-primary px-3 py-2 text-[14px] leading-6 text-brand-primary disabled:opacity-40">{mobile?"저장":"프로젝트에 저장"}</button>
+                    <button disabled={!hasSelectedGeneratedImage} onClick={saveImageStep} className="whitespace-nowrap rounded-lg border border-border-primary px-3 py-2 text-[14px] leading-6 text-brand-primary disabled:opacity-40">{mobile?"저장":"프로젝트에 저장"}</button>
                   </>}
                 />
                 <div className="relative min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar md:py-0 lg:px-6 2xl:px-8">
-                  {isGeneratingInitialImages ? (
-                    <div className="flex min-h-full items-center justify-center">
-                      <LoadingIndicator size="lg" label="이미지 생성 중" layout="stacked" />
-                    </div>
-                  ) : (
                   <div ref={imageGrid} className="np-variant-grid mx-auto flex w-full max-w-[2200px] flex-col gap-3 md:h-full md:gap-0">
                     <span role="status" className="sr-only">
-                      {isGeneratingMoreImages ? `시안 ${CONCEPT_BATCH_SIZE}장 추가 생성 중` : `생성된 시안 총 ${generatedImageCount}장`}
+                      {isGeneratingInitialImages || isGeneratingMoreImages ? "" : `생성된 시안 총 ${generatedImageCount}장`}
                     </span>
-                    {Array.from({ length: generatedImageCount / CONCEPT_BATCH_SIZE }, (_, batch) => (
-                      <div key={batch} className={conceptBatchClass} role="group" aria-label={`시안 묶음 ${batch + 1}`}>
-                        {conceptSlots.map(slot => renderConceptCard(batch * CONCEPT_BATCH_SIZE + slot))}
-                      </div>
-                    ))}
-                    {isGeneratingMoreImages && (
-                      <div ref={pendingBatch} className={conceptBatchClass} aria-hidden="true">
-                        {conceptSlots.map(slot => (
-                          <div key={slot} className="np-generated-image-card rounded-xl border border-border-primary bg-surface-primary motion-safe:animate-pulse" />
-                        ))}
-                      </div>
-                    )}
+                    {Array.from({ length: generatedImageCount / CONCEPT_BATCH_SIZE + Number(isGeneratingMoreImages) }, (_, batch) => {
+                      const offset = batch * CONCEPT_BATCH_SIZE;
+                      const pending = isGeneratingInitialImages || offset === generatedImageCount;
+                      return (
+                        <div key={batch} ref={pending ? pendingBatch : null} className={conceptBatchClass}
+                          role="group" aria-label={`시안 묶음 ${batch + 1}`} aria-busy={pending}>
+                          <div className="np-concept-batch relative isolate grid h-full grid-cols-2 gap-2.5 md:grid-rows-2 md:gap-3 lg:gap-4 2xl:gap-5">
+                            {conceptSlots.map(slot => (
+                              <div key={slot} className="np-concept-slot relative min-h-0 min-w-0">
+                                {renderConceptCard(offset + slot, pending && slot >= visibleSlots)}
+                                {pending && slot >= visibleSlots && (
+                                  <MediaLoading silent={slot !== 0} generation={{
+                                    duration: conceptDuration(slot),
+                                    isReady: () => canDissolve(slot),
+                                  }} />
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                     {mobile && generateMoreButton}
                   </div>
-                  )}
               </div>
               </div>
             )}
@@ -1771,9 +1827,7 @@ export default function FullWorkflowPage({
                   )}
 
                   {regeneratingImageIndex === editingGeneratedImage && (
-                    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
-                      <LoadingIndicator size="md" label="새 버전 생성 중" layout="stacked" />
-                    </div>
+                    <PolygonSkeleton className="z-30" label="새 버전 생성 중" />
                   )}
                 </div>
 
@@ -1801,6 +1855,7 @@ export default function FullWorkflowPage({
                           <button
                             key={version.id}
                             type="button"
+                            disabled={regeneratingImageIndex === editingGeneratedImage}
                             onClick={() => handleSelectGeneratedImageVersion(version)}
                             aria-label={`${version.label} 선택`}
                             className={`group w-full overflow-hidden rounded-lg border transition ${
@@ -1846,10 +1901,10 @@ export default function FullWorkflowPage({
                 </button>
                 <button
                   type="button"
-                  disabled={!generatedImageEditDraft.trim() || regeneratingImageIndex === editingGeneratedImage}
+                  disabled={!generatedImageEditDraft.trim() || regeneratingImageIndex !== null}
                   onClick={handleRegenerateGeneratedImage}
                   className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-[14px] font-medium transition ${
-                    generatedImageEditDraft.trim() && regeneratingImageIndex !== editingGeneratedImage
+                    generatedImageEditDraft.trim() && regeneratingImageIndex === null
                       ? "bg-brand-primary text-black hover:bg-[#F0B43A]"
                       : "cursor-not-allowed bg-[#202126] text-neutral-500"
                   }`}

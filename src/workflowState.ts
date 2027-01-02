@@ -116,7 +116,7 @@ export function createGeneratedProject(
     studioId?: StudioId;
     representativeImage: string;
     viewerImages: string[];
-    moduleSetTitle: string;
+    moduleSetTitle?: string;
     renderImage?: string;
     renderPrompt?: string;
     sourceImages?: string[];
@@ -138,9 +138,13 @@ export function createGeneratedProject(
     "/images/orc_3DF/orc_00_3dF03.png",
     "/images/orc_3DF/orc_00_3dF04.png",
   ] : studioViews(studioId, selectedGridImage);
-  const moduleSetTag = preview?.moduleSetTitle
-    ? `#${preview.moduleSetTitle.replace(/\s+/g, "")}`
-    : null;
+  const setPreview = moduleSetCount > 0 ? preview : undefined;
+  // Older Orc saves offered all four styles without recording individual sets.
+  const legacyOrcSets = studioId === 2 && moduleSetCount === 4;
+  const moduleSetTag = setPreview?.moduleSetTitle?.replace(/\s+/g, "");
+  const moduleSetImages = setPreview?.moduleSetImages ?? (legacyOrcSets
+    ? ["01", "02", "03", "04"].map(id => `/images/orc_3DF/orc_${id}_3dF01.png`)
+    : []);
   const viewerImages = preview?.viewerImages?.length ? preview.viewerImages : defaultViewerImages;
   const image = preview?.representativeImage || viewerImages[0];
   const renderImage = preview?.renderImage?.trim();
@@ -150,7 +154,7 @@ export function createGeneratedProject(
     sourceWorkId: character.sourceWorkId,
     polygonCount,
     selectedGridImage,
-    selectedModuleSetId: preview?.selectedModuleSetId ?? (studioId === 2 ? "01" : undefined),
+    selectedModuleSetId: setPreview?.selectedModuleSetId ?? (legacyOrcSets ? "01" : undefined),
     moduleSession: preview?.moduleSession?.selectedGridImage === selectedGridImage ? preview.moduleSession : undefined,
     promptSession: preview?.promptSession,
     name: name.trim() || "새 3D 모델링",
@@ -167,14 +171,7 @@ export function createGeneratedProject(
       sourceImages: preview?.sourceImages?.length
         ? preview.sourceImages
         : [studioSource(studioId, selectedGridImage)],
-      moduleSetImages: preview?.moduleSetImages?.length
-        ? preview.moduleSetImages
-        : studioId === 2 ? [
-            "/images/orc_3DF/orc_01_3dF01.png",
-            "/images/orc_3DF/orc_02_3dF01.png",
-            "/images/orc_3DF/orc_03_3dF01.png",
-            "/images/orc_3DF/orc_04_3dF01.png",
-          ] : [],
+      moduleSetImages,
       finalModelImage: preview?.finalModelImage || viewerImages[0],
     },
     referenceImages: [...character.references],
@@ -183,7 +180,7 @@ export function createGeneratedProject(
       "#3D모델링",
       ...(moduleSetCount > 0 ? [`#${moduleSetCount}개모듈세트`] : []),
       `#${Math.round(polygonCount / 1000)}K`,
-      ...(moduleSetTag ? [moduleSetTag] : []),
+      ...(moduleSetTag ? [`#${moduleSetTag}`] : []),
     ],
   };
 }
