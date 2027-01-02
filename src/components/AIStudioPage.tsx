@@ -124,9 +124,9 @@ export default function AIStudioPage({
   };
 
   const handleContinueDragStart = (event: React.PointerEvent<HTMLDivElement>) => {
-    // Touch uses native horizontal scrolling. Capture a mouse only after dragging,
+    // Mobile follows the page scroll. Capture a desktop mouse only after dragging,
     // otherwise the browser retargets a card's click to this scroll container.
-    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    if (mobile || event.pointerType !== "mouse" || event.button !== 0) return;
     const scroller = continueScrollRef.current;
     if (!scroller) return;
 
@@ -281,15 +281,15 @@ export default function AIStudioPage({
           </div>
 
           <div className="mb-12">
-            <div className="mb-6 flex flex-col items-start justify-between gap-3 border-b border-[#1F2329] pb-4 sm:flex-row sm:items-end">
-              <div className="flex items-baseline gap-4">
-                <h2 className="text-[20px] font-bold text-white">
-                  Continue Working
-                </h2>
-                <span className="text-[14px] text-neutral-400">
-                  이어서 작업하기
-                </span>
-              </div>
+            <div className="mb-6 flex items-center justify-between gap-3 border-b border-[#1F2329] pb-4 md:items-end">
+              <h2 className="flex items-baseline gap-4 text-[20px] font-semibold leading-[30px] text-white md:font-bold">
+                {mobile ? "이어서 작업하기" : (
+                  <>
+                    Continue Working
+                    <span className="text-[14px] font-normal text-neutral-400">이어서 작업하기</span>
+                  </>
+                )}
+              </h2>
               <button
                 onClick={() => onNavigate?.("projects")}
                 className="flex items-center gap-1 text-[14px] text-neutral-400 transition hover:text-white"
@@ -305,23 +305,28 @@ export default function AIStudioPage({
               onPointerMove={handleContinueDragMove}
               onPointerUp={finishContinueDrag}
               onPointerCancel={finishContinueDrag}
-              className="custom-scrollbar flex cursor-grab select-none gap-5 overflow-x-auto pb-3 active:cursor-grabbing"
+              className={mobile
+                ? "grid grid-cols-1 gap-3"
+                : "custom-scrollbar flex cursor-grab select-none gap-5 overflow-x-auto pb-3 active:cursor-grabbing"}
             >
               {recentProjects.map((project) => (
                 <div
                   key={project.id}
                   data-continue-project-card
-                  className="np-studio-recent-card group relative flex min-h-[260px] w-[260px] shrink-0 flex-col overflow-hidden rounded-lg border border-[#1F2329] bg-[#0A0B0D] text-left transition hover:border-[#3A404F]"
+                  className={`np-studio-recent-card group relative flex overflow-hidden rounded-lg border border-[#1F2329] bg-[#0A0B0D] text-left transition hover:border-[#3A404F] ${mobile ? "min-w-0" : "min-h-[260px] w-[260px] shrink-0 flex-col"}`}
                 >
                   <button type="button" aria-label={`${project.title} 이어서 작업하기`} onClick={() => openProjectFromCard(project)} className="np-card-open absolute inset-0 z-10 rounded-lg" />
-                  <div className="np-dark-media relative aspect-[4/3] w-full shrink-0 overflow-hidden">
+                  <div className={`np-dark-media relative shrink-0 overflow-hidden ${mobile ? "w-[28%] max-w-[120px]" : "aspect-[4/3] w-full"}`}>
                     <img
                       referrerPolicy="no-referrer"
-                      loading="lazy" {...responsiveImage(project.image, "280px")}
+                      loading="lazy" {...responsiveImage(project.image, mobile ? "120px" : "280px")}
                       alt={project.title}
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
-                    <div className="np-studio-recent-image-fade absolute inset-0 bg-gradient-to-t from-[#0A0B0D] via-[#0A0B0D]/40 to-transparent" />
+                    {!mobile && <div className="np-studio-recent-image-fade absolute inset-0 bg-gradient-to-t from-[#0A0B0D] via-[#0A0B0D]/40 to-transparent" />}
+                  </div>
+
+                  <div className={`np-studio-recent-info flex min-w-0 flex-1 flex-col bg-[#0A0B0D] ${mobile ? "p-3" : "p-4"}`}>
                     <button
                       type="button"
                       aria-label={`${project.title} 즐겨찾기`}
@@ -331,7 +336,7 @@ export default function AIStudioPage({
                         if (suppressProjectClickRef.current) return;
                         toggleStar(project.id);
                       }}
-                      className="np-reference-favorite-action absolute right-2 top-2 z-20 flex h-11 w-11 items-center justify-center rounded-full text-brand-primary transition"
+                      className={`absolute z-20 flex h-11 w-11 items-center justify-center rounded-full text-brand-primary transition ${mobile ? "right-0 top-0" : "np-dark-media np-reference-favorite-action right-2 top-2"}`}
                     >
                       <Star
                         className={`h-5 w-5 ${
@@ -339,7 +344,10 @@ export default function AIStudioPage({
                         }`}
                       />
                     </button>
-                    <div className="absolute inset-x-4 top-4 z-10">
+                    <h3 className={mobile ? "truncate pr-8 text-[16px] font-semibold leading-6 text-white" : "text-[16px] font-bold text-white"}>
+                      {project.title}
+                    </h3>
+                    <div className={mobile ? "mt-2 flex flex-wrap items-center gap-x-3 text-[12px] leading-[18px]" : "np-dark-media pointer-events-none absolute inset-x-4 top-4 z-10"}>
                       <div className="flex items-center gap-2">
                         <span
                           className="h-2 w-2 rounded-full"
@@ -349,40 +357,30 @@ export default function AIStudioPage({
                           {project.status}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-neutral-400">
+                      <p className={mobile ? "text-neutral-400" : "mt-1 text-[11px] text-neutral-400"}>
                         {project.timeAgo}
                       </p>
                     </div>
-                  </div>
-
-                  <div className="np-studio-recent-info flex flex-1 flex-col bg-[#0A0B0D] p-4">
-                    <div className="flex-1">
-                      <h3 className="text-[16px] font-bold text-white">
-                        {project.title}
-                      </h3>
-                      <div className="mt-4 flex items-center justify-between">
-                        {[1, 2, 3, 4, 5, 6].map((_, index) => (
-                          <div key={index} className="relative flex w-full items-center">
+                    <div className="pointer-events-none mt-3 flex items-center justify-between md:mt-4">
+                      {[1, 2, 3, 4, 5, 6].map((_, index) => (
+                        <div key={index} className="relative flex w-full items-center">
+                          <div
+                            className={`z-10 h-1.5 w-1.5 rounded-full ${
+                              index <= 1 ? "bg-current" : "border border-[#2A2E36]"
+                            }`}
+                            style={{ color: project.color }}
+                          />
+                          {index < 5 && (
                             <div
-                              className={`z-10 h-1.5 w-1.5 rounded-full ${
-                                index <= 1 ? "bg-current" : "border border-[#2A2E36]"
+                              className={`absolute left-1 h-px w-full ${
+                                index === 0 ? "bg-current/50" : "bg-[#2A2E36]"
                               }`}
                               style={{ color: project.color }}
                             />
-                            {index < 5 && (
-                              <div
-                                className={`absolute left-1 h-px w-full ${
-                                  index === 0 ? "bg-current/50" : "bg-[#2A2E36]"
-                                }`}
-                                style={{ color: project.color }}
-                              />
-                            )}
-                          </div>
-                        ))}
-                      </div>
+                          )}
+                        </div>
+                      ))}
                     </div>
-
-
                   </div>
                 </div>
               ))}

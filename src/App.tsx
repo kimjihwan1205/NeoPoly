@@ -3,6 +3,7 @@ import { isPhonePreview, useMobileMode, workflowStorage, readFlow } from './demo
 import { PUBLIC_ASSET_ID, usePublication } from './publication';
 import { FRAME_RATIOS, frameSizes, frameStyle, recommendFrame } from "./galleryFraming";
 import MobileGallery from "./components/MobileGallery";
+import MobileCollectImage from "./components/MobileCollectImage";
 import PublicationDialog from './components/PublicationDialog';
 import { PhonePreview, MobileLimit, ResetDialog } from './components/DemoTools';
 import ArtworkViewer, { ModelPoster, modelBadge, previewFile } from "./components/ArtworkViewer";
@@ -2295,10 +2296,12 @@ function QuickDropCard({
 
 function QuickCollectDialog({
   request,
+  boards,
   onClose,
   onSave,
 }: {
   request: { target: "notes" | "references"; asset: QuickCollectAsset } | null;
+  boards: Array<{ id: string; label: string; image: string; count: number }>;
   onClose: () => void;
   onSave: (mode: "existing" | "new", groupName: string, memo?: string, targetId?: string | number) => void;
 }) {
@@ -2307,7 +2310,6 @@ function QuickCollectDialog({
   const [newName, setNewName] = useState("");
   const [allNotes] = useStoredState<NoteItem[]>("neopoly_notes_v3", NOTES);
   const [trashedNotes] = useStoredIdSet("neopoly_note_trash_v3");
-  const [savedBoards] = useStoredState("neopoly_reference_boards_v1", REFERENCE_BOARDS);
 
   useEffect(() => {
     if (!request) return;
@@ -2328,22 +2330,23 @@ function QuickCollectDialog({
         count: `${note.images.length}장`,
         helper: note.date,
       }))
-    : savedBoards.map((board) => ({
+    : boards.map((board) => ({
         id: board.id,
         name: board.label,
         image: board.image,
-        count: `${ASSETS.filter((asset) => boardMatchesAsset(board, asset)).length}개`,
+        count: `${board.count}개`,
         helper: "Reference board",
       }));
   return (
     <ModalLayer onClose={onClose} aria-label={isNote ? "노트에 저장" : "레퍼런스에 저장"} className="fixed inset-0 z-[300] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
       <div className="max-h-[90dvh] w-full max-w-[600px] overflow-y-auto rounded-xl border border-[#2A2E36] bg-[#0E1011] p-5 shadow-[0_22px_60px_rgba(0,0,0,0.65)]">
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
+        <div className="mb-5 flex items-start gap-3">
+          <img {...responsiveImage(request.asset.image, "72px")} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+          <div className="min-w-0 flex-1">
             <p className="text-[14px] font-medium text-brand-primary">{isNote ? "노트에 추가" : "레퍼런스에 추가"}</p>
             <h3 className="mt-1 text-[20px] font-bold text-white">{request.asset.title}</h3>
           </div>
-          <button aria-label="저장 모달 닫기" onClick={onClose} className="rounded-md p-1.5 text-text-tertiary transition hover:bg-[#1A1C20] hover:text-white">
+          <button aria-label="저장 모달 닫기" onClick={onClose} className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-text-tertiary transition hover:bg-[#1A1C20] hover:text-white">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -2469,7 +2472,7 @@ function QuickCollectPanel({
             animate={{ opacity: 1, y: 0, x: "-50%" }}
             exit={{ opacity: 0, y: 150, x: "-50%" }}
             transition={{ type: "spring", damping: 25, stiffness: 180 }}
-            className="np-main-panel fixed bottom-6 left-1/2 z-50 w-[1536px] max-w-[95%] rounded-[12px] border border-border-primary/50 bg-[#0E1011]/95 p-5 pt-12 shadow-[0_30px_60px_rgba(0,0,0,0.95)] backdrop-blur-xl"
+            className="np-main-panel fixed bottom-6 left-1/2 z-50 max-h-[88dvh] w-[1536px] max-w-[95%] overflow-y-auto rounded-[12px] border border-border-primary/50 bg-[#0E1011]/95 p-5 pt-12 shadow-[0_30px_60px_rgba(0,0,0,0.95)] backdrop-blur-xl"
           >
             <button
               onClick={onClose}
@@ -2518,8 +2521,22 @@ function QuickCollectPanel({
   );
 }
 
+// Match the lg breakpoint used by both the gallery and Discover overlays.
+const desktopGalleryQuery = "(min-width: 64rem)";
+function useDesktopGallery() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia(desktopGalleryQuery).matches);
+  useEffect(() => {
+    const query = window.matchMedia(desktopGalleryQuery);
+    const sync = () => setDesktop(query.matches);
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  return desktop;
+}
+
 function AssetCard({
   asset,
+  desktop,
   isFavorite,
   onToggleFavorite,
   onOpenProduct,
@@ -2527,6 +2544,7 @@ function AssetCard({
   onAssetDragStart,
 }: {
   asset: any,
+  desktop: boolean,
   key?: any,
   isFavorite?: boolean,
   onToggleFavorite?: (e: React.MouseEvent) => void,
@@ -2550,14 +2568,16 @@ function AssetCard({
       }}
       role="button"
       tabIndex={0}
-      draggable
+      draggable={desktop}
       onDragStart={(e) => onAssetDragStart?.(asset, e as unknown as React.DragEvent)}
       className="group relative flex cursor-pointer flex-col overflow-hidden rounded-[6px] border border-border-soft bg-surface-primary shadow-xl"
     >
-      <div className="relative aspect-[16/10] overflow-hidden">
+      <MobileCollectImage card src={asset.image} label={asset.title}
+        onSave={!desktop && onQuickCollect ? target => onQuickCollect(target, asset) : undefined}>
         {/* Main Image */}
         <img 
           loading="lazy" decoding="async" {...responsiveImage(asset.image)}
+          draggable={desktop}
           alt={asset.title}
           style={asset.cardFrame ? frameStyle(asset.cardFrame) : undefined}
           className="h-full w-full origin-center transform-gpu object-cover transition-transform duration-300 ease-out will-change-transform group-hover:scale-[1.006]"
@@ -2579,7 +2599,7 @@ function AssetCard({
           <p className="line-clamp-2 break-keep text-[16px] font-semibold leading-6 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] sm:text-[14px] sm:leading-5 md:text-[15px] md:leading-[22px]">
             {asset.title}
           </p>
-          <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+          <div className="mt-1.5 flex min-w-0 items-center gap-1.5 pr-9">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-[10px] font-semibold text-white/90 backdrop-blur-sm">
               {authorInitial}
             </span>
@@ -2624,7 +2644,7 @@ function AssetCard({
             </button>
           </div>
         </div>
-      </div>
+      </MobileCollectImage>
 
     </motion.div>
   );
@@ -2850,7 +2870,7 @@ function ProductDetailPage({
   const gallery = productGallery(orders, !!previewFile(assetId));
   const mobileCover = mine ? cover : asset.image;
   const desktopFrame = mine?.publication.coverFrames?.desktop ?? (mine && recommendFrame(cover, "desktop", mine.publication.category));
-  const [desktopGallery, setDesktopGallery] = useState(() => window.matchMedia("(min-width: 64rem)").matches);
+  const desktopGallery = useDesktopGallery();
   const modelSlotRef = useRef<HTMLDivElement>(null);
   const [modelVisible, setModelVisible] = useState(false);
   const [isDesktopInfoPanelCollapsed, setIsDesktopInfoPanelCollapsed] = useState(() => {
@@ -2893,14 +2913,6 @@ function ProductDetailPage({
     if (!url.searchParams.has("view3d")) return;
     url.searchParams.delete("view3d");
     window.history.replaceState(window.history.state, "", url);
-  }, []);
-
-  // Match the gallery's lg breakpoint so only one WebGL canvas is mounted.
-  useEffect(() => {
-    const query = window.matchMedia("(min-width: 64rem)");
-    const sync = () => setDesktopGallery(query.matches);
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
   }, []);
 
   // Start with the cover. Load the model once the reader reaches it and
@@ -4398,6 +4410,7 @@ function DiscoverSection({
   const [appliedPolyRange, setAppliedPolyRange] = useStoredState("neopoly_discover_appliedPolyRange_v1", { min: '0', max: '1,000,000' });
   const [appliedLicense, setAppliedLicense] = useStoredState<string[]>("neopoly_discover_appliedLicense_v1", []);
   const filterSheetDragControls = useDragControls();
+  const desktopGallery = useDesktopGallery();
   const [isMobileFilterSheet, setIsMobileFilterSheet] = useState(() => (
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
   ));
@@ -4925,6 +4938,7 @@ function DiscoverSection({
           return (
             <AssetCard
               key={displayedAsset.id}
+              desktop={desktopGallery}
               asset={displayedAsset}
               isFavorite={favorites.includes(displayedAsset.id)}
               onToggleFavorite={(e) => { e.stopPropagation(); toggleFavorite(displayedAsset.id); }}
@@ -5394,6 +5408,12 @@ export default function App() {
   const [isPanelDropMode, setIsPanelDropMode] = useState(false);
   const [quickCollections, setQuickCollections] = useStoredState<QuickCollections>(QUICK_COLLECTIONS_KEY, emptyQuickCollections);
   const [quickDialog, setQuickDialog] = useState<{ target: "notes" | "references"; asset: QuickCollectAsset } | null>(null);
+  const [collectNotice, setCollectNotice] = useState("");
+  useEffect(() => {
+    if (!collectNotice) return;
+    const timer = window.setTimeout(() => setCollectNotice(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [collectNotice]);
   const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
   // `note: null` writes a new note; the dialog opens over whatever screen is showing.
   const [quickNote, setQuickNote] = useState<{ note: NoteItem | null } | null>(null);
@@ -5401,12 +5421,16 @@ export default function App() {
   const [savedPanelNotes] = useStoredState<NoteItem[]>("neopoly_notes_v3", NOTES);
   const [trashedPanelNotes] = useStoredIdSet("neopoly_note_trash_v3");
   const [savedPanelBoards] = useStoredState("neopoly_reference_boards_v1", REFERENCE_BOARDS);
+  const [collectedImages] = useStoredState<typeof ASSETS>("neopoly_reference_assets_v1", []);
+  const [trashedImages] = useStoredIdSet("neopoly_reference_trash_v3");
   const panelNotes = savedPanelNotes.filter((note) => !trashedPanelNotes.has(note.id)).slice(0, 2);
 
-  const panelReferenceBoards = savedPanelBoards.slice(0, 2).map((board) => ({
-    ...board,
-    count: ASSETS.filter((asset) => boardMatchesAsset(board, asset as any)).length,
-  }));
+  const panelReferenceBoards = React.useMemo(() => {
+    const images = [...ASSETS, ...collectedImages].filter(asset => !trashedImages.has(asset.id));
+    return savedPanelBoards.map(board => ({
+      ...board, count: images.filter(asset => boardMatchesAsset(board, asset)).length,
+    }));
+  }, [savedPanelBoards, collectedImages, trashedImages]);
 
   const [storageError, setStorageError] = useState(false);
   // Never open the guide on mount; first-time browsers only get a dismissible hint.
@@ -5494,6 +5518,7 @@ export default function App() {
   };
 
   const handleQuickCollect = (target: QuickDropTarget, asset: any) => {
+    setCollectNotice("");
     if (target === "notes" || target === "references") setQuickDialog({ target, asset: toQuickCollectAsset(asset) });
   };
 
@@ -5840,7 +5865,7 @@ export default function App() {
                   </div>
                   
                   <div className="grid grid-cols-1 gap-3">
-                    {panelReferenceBoards.map((board) => (
+                    {panelReferenceBoards.slice(0, 2).map((board) => (
                       <button
                         key={board.id}
                         type="button"
@@ -5916,7 +5941,11 @@ export default function App() {
         />
       )}
 
+      {collectNotice && <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+92px)] z-[260] mx-auto flex w-fit max-w-[90%] items-center gap-2 rounded-xl border border-border-primary bg-surface-primary px-4 py-3 text-[14px] leading-6 text-text-primary shadow-xl">
+        <Check size={18} className="shrink-0 text-brand-primary" />{collectNotice}
+      </div>}
       <QuickCollectDialog
+        boards={panelReferenceBoards}
         request={quickDialog}
         onClose={() => setQuickDialog(null)}
         onSave={(mode, groupName, memo, targetId) => {
@@ -5941,7 +5970,7 @@ export default function App() {
             const existing = mode === "existing" ? boards.find((board) => board.id === targetId) : null;
             if (mode === "existing" && !existing) return;
             const board = {
-              id: existing?.id ?? `custom-${crypto.randomUUID()}`, label: existing?.label ?? groupName,
+              id: existing?.id ?? `custom-${crypto.randomUUID?.() ?? Date.now()}`, label: existing?.label ?? groupName,
               image: existing?.image ?? asset.image, keyword: existing?.keyword ?? groupName, memo: existing?.memo ?? memo,
               assetIds: [...new Set([...(existing?.assetIds ?? (existing ? [...ASSETS, ...collected].filter((item) => boardMatchesAsset(existing, item)).map((item) => item.id) : [])), asset.id])],
             };
@@ -5952,8 +5981,10 @@ export default function App() {
           const suffix = mode === "new" ? "새로 저장" : "기존에 추가";
           addQuickCollection(quickDialog.target, quickDialog.asset, `${groupName} · ${suffix}`, memo);
           setQuickDialog(null);
-          setIsPanelDropMode(true);
-          setIsPanelOpen(true);
+          const desktop = window.matchMedia(desktopGalleryQuery).matches;
+          setIsPanelDropMode(desktop);
+          setIsPanelOpen(desktop);
+          if (!desktop) setCollectNotice(quickDialog.target === "references" ? "레퍼런스에 저장했어요." : "메모에 추가했어요.");
         }}
       />
 

@@ -4,6 +4,7 @@ import { galleryViewName } from "../productDetailLayout";
 import { imageDimensions, responsiveImage } from "../responsiveImage";
 import { useGalleryAnalysis, type SheetViews } from "../useGalleryAnalysis";
 import GalleryZoom from "./GalleryZoom";
+import MobileCollectImage from "./MobileCollectImage";
 import TurnaroundStrip from "./TurnaroundStrip";
 
 type Props = {
@@ -38,16 +39,18 @@ export default function MobileGallery({ id, title, category, sources, model, fra
       const views = sheets?.[src] ?? detected[src];
       const alt = cover ? title : title + " " + (views?.length ? "턴어라운드" :
         id > 8 && id <= 60 ? galleryViewName(id, index + 1) : "상세 이미지 " + index);
-      if (views?.length) return <TurnaroundStrip key={src} src={src} alt={alt} views={views} coverFrame={cover ? coverFrame : undefined}
-        onZoom={focus => setZoom({src, alt, focus})}/>;
-      return <button key={src} type="button" aria-label={alt + " 크게 보기"} onClick={() => setZoom({src, alt})}
-        className="relative block w-full cursor-zoom-in overflow-hidden bg-[#050505]"
-        style={cover ? {aspectRatio: coverRatio} : undefined}>
-        <img {...responsiveImage(src, cover ? frameSizes(src, coverRatio, coverFrame) : "100vw")}
-          {...imageDimensions(src)} loading={cover ? "eager" : "lazy"} fetchPriority={cover ? "high" : "auto"}
-          decoding="async" draggable={false} alt={alt} className={cover ? "h-full w-full object-cover" : "h-auto w-full"}
-          style={cover ? frameStyle(coverFrame) : undefined}/>
-      </button>;
+      return <MobileCollectImage key={src} src={src} label={alt} onSave={onSave}>
+        {views?.length ? <TurnaroundStrip src={src} alt={alt} views={views} coverFrame={cover ? coverFrame : undefined}
+          onZoom={focus => setZoom({src, alt, focus})}/> :
+        <button data-gallery-image type="button" aria-label={alt + " 크게 보기"} onClick={() => setZoom({src, alt})}
+          className="relative block w-full cursor-zoom-in overflow-hidden bg-[#050505]"
+          style={cover ? {aspectRatio: coverRatio} : undefined}>
+          <img {...responsiveImage(src, cover ? frameSizes(src, coverRatio, coverFrame) : "100vw")}
+            {...imageDimensions(src)} loading={cover ? "eager" : "lazy"} fetchPriority={cover ? "high" : "auto"}
+            decoding="async" draggable={false} alt={alt} className={cover ? "h-full w-full object-cover" : "h-auto w-full"}
+            style={cover ? frameStyle(coverFrame) : undefined}/>
+        </button>}
+      </MobileCollectImage>;
     })}
     {zoom && <GalleryZoom {...zoom} onClose={() => setZoom(null)}
       onSave={onSave ? target => { setZoom(null); onSave(target, zoom.src); } : undefined}/>}

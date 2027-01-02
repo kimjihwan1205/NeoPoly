@@ -92,7 +92,7 @@ function Strip({ src, alt, views, onZoom, coverFrame }: Props) {
         );
         const classes = "flex h-full w-full shrink-0 snap-center items-center justify-center overflow-hidden [container-type:size]";
         return onZoom ? (
-          <button key={index} type="button" className={classes + " cursor-zoom-in active:cursor-grabbing"}
+          <button key={index} data-gallery-image type="button" className={classes + " cursor-zoom-in active:cursor-grabbing"}
             tabIndex={index === page ? 0 : -1} aria-label={`${alt} ${label} 크게 보기`}
             onClick={() => onZoom(box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined)}>
             {picture}
