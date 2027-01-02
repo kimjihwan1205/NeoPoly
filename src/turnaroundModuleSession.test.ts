@@ -24,6 +24,9 @@ const restored = parseTurnaroundModuleSession(
 assert.equal(restored?.isModuleScanComplete, true);
 assert.equal(restored?.isModuleListConfirmed, true);
 assert.deepEqual(restored?.generatedModules, ["weapon"]);
+assert.deepEqual(parseTurnaroundModuleSession(JSON.stringify(restored), 2, 0), restored);
+assert.equal(parseTurnaroundModuleSession(JSON.stringify(restored), 6, 0), null);
+assert.equal(parseTurnaroundModuleSession(JSON.stringify({ ...restored, studioId: 9 })), null);
 
 const fallback = createFallbackConfirmedModuleSession(
   [{ id: "weapon" }, { id: "shoulder" }],
@@ -36,5 +39,25 @@ const fallback = createFallbackConfirmedModuleSession(
 assert.equal(fallback.isModuleScanComplete, true);
 assert.equal(fallback.isModuleListConfirmed, true);
 assert.deepEqual(fallback.generatedModules, ["weapon", "shoulder"]);
+
+const rhino = createFallbackConfirmedModuleSession(
+  [{ id: "mask" }], [], {}, {}, "", 6, 3,
+);
+const encoded = JSON.stringify(rhino);
+assert.equal(rhino.studioId, 6);
+assert.deepEqual(parseTurnaroundModuleSession(encoded, 6, 3), rhino);
+assert.equal(parseTurnaroundModuleSession(encoded, 6, 2), null);
+assert.equal(parseTurnaroundModuleSession(encoded, 2, 3), null);
+
+const olderSets = parseTurnaroundModuleSession(JSON.stringify({
+  ...rhino, moduleSets: [
+    { id: "set-01", variant: 0, tag: "고대 수호자" },
+    { id: "set-02", variant: 0, tag: "직접 지은 이름" },
+  ],
+}), 6, 3);
+assert.deepEqual(olderSets?.moduleSets, [
+  { id: "set-01", variant: 0, tag: "사자 근위대" },
+  { id: "set-02", variant: 0, tag: "직접 지은 이름" },
+]);
 
 console.log("모델링에서 돌아올 때 모듈 리스트 확정 상태를 복원합니다.");

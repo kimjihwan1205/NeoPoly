@@ -1,3 +1,5 @@
+import { clearWorkflowSession, readStudioId, setStudioId, useMobileMode, workflowStorage, restoreProjectStage, saveMobileDraft, readFlow, FLOW_KEY } from "../demoMode";
+import { CONCEPT_BATCH_SIZE, restoredConceptCount, studioCharacter, studioSource, studioImageId, studioNoteId, studioPromptId, studioProjectId, studioViewLabels, type StudioId } from "../studioCharacters";
 import React, { useState, useRef, useEffect, useCallback, useContext } from "react";
 import {
   Plus,
@@ -21,7 +23,6 @@ import {
   Maximize2,
   List,
   Download,
-  Bookmark,
   Minus,
   Link2,
   SlidersHorizontal,
@@ -45,12 +46,11 @@ import WorkflowHeader from "./WorkflowHeader";
 import WorkflowSidebarHeader from "./WorkflowSidebarHeader";
 import LoadingIndicator from "./LoadingIndicator";
 import {
-  MODEL_GENERATION_REQUEST_KEY,
   requestModelGeneration,
   requestTurnaroundFlow,
   resolveImageWorkflowNextStep,
 } from "../workflowState";
-import { startImageGenerationLoading } from "../imageGenerationLoading";
+import { IMAGE_GENERATION_LOADING_MS, startImageGenerationLoading } from "../imageGenerationLoading";
 import { TURNAROUND_MODULE_SESSION_KEY } from "../turnaroundModuleSession";
 import {
   buildResumePrompt,
@@ -68,13 +68,19 @@ import {
   PROMPT_TOPICS,
   type PromptTopic,
 } from "../promptAssistant";
-import { readJSON, writeJSON } from "../localStore";
+import { readJSON, useStoredState, writeJSON } from "../localStore";
 import { ASSETS } from "../App";
 
 /** Conversation and prompt kept while the later stages are open, so "이전" returns to the same work. */
 const PROMPT_SESSION_KEY = "neopoly:prompt-session";
+const conceptSlots = Array.from({ length: CONCEPT_BATCH_SIZE }, (_, i) => i);
+const conceptBatchClass = "grid grid-cols-2 gap-3 scroll-mt-2 md:h-full md:min-h-[400px] md:shrink-0 md:grid-rows-2 md:scroll-mt-0 md:py-4 lg:gap-4 lg:py-6 2xl:gap-5 2xl:py-8";
 
 interface PromptSession {
+  studioId?: StudioId;
+  versions?: Record<number, number>;
+  histories?: Record<number, GeneratedImageHistoryVersion[]>;
+  imageCount?: number;
   projectId: number | null;
   messages: PromptMessage[];
   prompt: string;
@@ -85,84 +91,12 @@ interface PromptSession {
 
 const timeNow = () => new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
 
-const COLORS = {
-  bg: "#050505",
-  panel: "#0A0B0D",
-  border: "#1F2329",
-  gold: "var(--color-brand-primary)",
-  text: "#F5F5F5",
-  muted: "#8B909A",
-};
-
-const ORC_WORKFLOW_REFERENCES = [
-  { id: -401, title: "오크 정면 레퍼런스", image: "/images/orc/orc_2D_front.png" },
-  { id: -402, title: "오크 45도 레퍼런스", image: "/images/orc/orc_2D_45.png" },
-  { id: -403, title: "오크 측면 레퍼런스", image: "/images/orc/orc_2D_side.png" },
-  { id: -404, title: "오크 후면 레퍼런스", image: "/images/orc/orc_2D_back.png" },
-  { id: -405, title: "오크 팔 보호대", image: "/images/orc/orc_default_item01.png" },
-  { id: -406, title: "오크 허리 장식", image: "/images/orc/orc_default_item04.png" },
-];
-
-const ORC_WORKFLOW_REFERENCE_IDS = ORC_WORKFLOW_REFERENCES.map((asset) => asset.id);
-
-const PROJECTS = [
-  {
-    id: 1,
-    name: "오크",
-    status: "In Progress",
-    statusColor: COLORS.gold,
-    date: "2024.05.20",
-    image: "/images/work_%202.png",
-  },
-  {
-    id: 2,
-    name: "판타지 마을",
-    status: "In Progress",
-    statusColor: COLORS.gold,
-    date: "2024.05.18",
-    image: "/images/work_%206.png",
-  },
-  {
-    id: 3,
-    name: "바위 절벽 환경",
-    status: "Ready",
-    statusColor: "#60A5FA",
-    date: "2024.05.15",
-    image: "/images/work_%207.png",
-  },
-  {
-    id: 4,
-    name: "고대 신전",
-    status: "Published",
-    statusColor: "#4ADE80",
-    date: "2024.05.10",
-    image: "/images/work_%203.png",
-  },
-  {
-    id: 5,
-    name: "기계 전차",
-    status: "Draft",
-    statusColor: COLORS.muted,
-    date: "2024.05.08",
-    image: "/images/work_%204.png",
-  },
-  {
-    id: 6,
-    name: "숲 늑대",
-    status: "In Progress",
-    statusColor: COLORS.gold,
-    date: "2024.05.05",
-    image: "/images/work_%205.png",
-  },
-  {
-    id: 7,
-    name: "나무 오두막",
-    status: "Concept",
-    statusColor: COLORS.muted,
-    date: "2024.05.01",
-    image: "/images/work_%209.png",
-  },
-];
+function defaultReferences(id: StudioId) {
+  const { name, views, references } = studioCharacter(id);
+  const extras = id === 2 ? ["/images/orc/orc_default_item01.png", "/images/orc/orc_default_item05.png"] : references.slice(0, 2);
+  const labels = [...studioViewLabels(id), ...(id === 2 ? ["팔 보호대", "허리 장식"] : ["레퍼런스 1", "레퍼런스 2"])];
+  return [...views, ...extras].map((image, i) => ({ id: -401 - i, title: name + " " + labels[i], image }));
+}
 
 type ImageEditPoint = {
   x: number;
@@ -176,15 +110,6 @@ type GeneratedImageHistoryVersion = {
   selection: ImageEditPoint[];
 };
 
-function StatusDot({ color }: { color: string }) {
-  return (
-    <span
-      className="inline-block h-1.5 w-1.5 rounded-full"
-      style={{ backgroundColor: color }}
-    />
-  );
-}
-
 export default function FullWorkflowPage({
   onNavigate,
   onResumeProject,
@@ -196,7 +121,15 @@ export default function FullWorkflowPage({
   showIntroOverlay?: boolean;
 }) {
   const resumedProject = useContext(ResumedProjectContext);
-  const [projects, setProjects] = useState(PROJECTS);
+  const mobile = useMobileMode();
+  const [notice,setNotice]=useState("");
+  const [collected, setCollected] = useStoredState<typeof ASSETS>("neopoly_reference_assets_v1", []);
+  const savedImages = React.useMemo(() => new Set(collected.map(asset => asset.image)), [collected]);
+  useEffect(()=>{
+    if(!notice)return;
+    const timeout=setTimeout(()=>setNotice(""),2400);
+    return ()=>clearTimeout(timeout);
+  },[notice]);
   const [activeProject, setActiveProject] = useState<number | null>(null);
   const [messages, setMessages] = useState<PromptMessage[]>([]);
   const [filledTopics, setFilledTopics] = useState<PromptTopic[]>([]);
@@ -312,11 +245,17 @@ export default function FullWorkflowPage({
     openBoardImportPopup();
   };
 
+  const workspace=useRef<HTMLElement>(null);
   const [workflowStep, setWorkflowStep] = useState<"prompt" | "image-generation">("prompt");
+  useEffect(() => {
+    if (workspace.current) workspace.current.scrollTop=0;
+  }, [workflowStep, activeProject]);
   const [selectedGridImage, setSelectedGridImage] = useState<number | null>(null);
-  const [generatedImageCount, setGeneratedImageCount] = useState(4);
+  const [generatedImageCount, setGeneratedImageCount] = useState(CONCEPT_BATCH_SIZE);
   const [isGeneratingInitialImages, setIsGeneratingInitialImages] = useState(false);
   const [isGeneratingMoreImages, setIsGeneratingMoreImages] = useState(false);
+  const pendingBatch = useRef<HTMLDivElement>(null);
+  const imageGrid = useRef<HTMLDivElement>(null);
   const [rightPanelMode, setRightPanelMode] = useState<"prompt" | "expert">("prompt");
   const [expertTab, setExpertTab] = useState<"turnaround" | "modular">("turnaround");
   const [isTurnaroundSelected, setIsTurnaroundSelected] = useState<boolean>(false);
@@ -324,7 +263,10 @@ export default function FullWorkflowPage({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
   const [hasGeneratedImages, setHasGeneratedImages] = useState<boolean>(false);
   const [hasReturnedFromGeneratedStep, setHasReturnedFromGeneratedStep] = useState<boolean>(false);
-  const [isOrcWorkflow, setIsOrcWorkflow] = useState<boolean>(false);
+  const [target, setTarget] = useState<StudioId>(() => resumedProject?.studioId ?? readStudioId());
+  const character = studioCharacter(target);
+  const defaults = defaultReferences(target);
+  const [influence, setInfluence] = useState<Record<number, number>>({});
   const [importedNoteReferences, setImportedNoteReferences] = useState<Array<{ id: number; title: string; image: string }>>([]);
   const [editingGeneratedImage, setEditingGeneratedImage] = useState<number | null>(null);
   const [generatedImageEditDraft, setGeneratedImageEditDraft] = useState("");
@@ -351,19 +293,14 @@ export default function FullWorkflowPage({
     const notes = getAvailableNotes();
     return noteIds
       .map((noteId) => notes.find((note) => note.id === noteId))
-      .filter((note): note is NoteItem => Boolean(note));
-  };
-
-  const noteIsOrcRelated = (note: NoteItem) => {
-    const searchable = [note?.title, note?.desc, ...(note?.tags || [])].filter(Boolean).join(" ").toLowerCase();
-    return searchable.includes("오크") || searchable.includes("orc");
+      .filter((note): note is NoteItem => !!note && !!studioNoteId(note));
   };
 
   const buildNoteReferenceAssets = (notes: NoteItem[]) => {
     const seenImages = new Set<string>();
     return notes.flatMap((note) =>
       (note.images || []).flatMap((image: string, imageIndex: number) => {
-        if (!image || seenImages.has(image)) return [];
+        if (!studioImageId(image) || seenImages.has(image)) return [];
         seenImages.add(image);
         return [{
           id: -(10000 + Number(note.id) * 100 + imageIndex),
@@ -376,8 +313,41 @@ export default function FullWorkflowPage({
 
   const getWorkflowReferenceAsset = (id: number) =>
     ASSETS.find((asset) => asset.id === id) ||
-    ORC_WORKFLOW_REFERENCES.find((asset) => asset.id === id) ||
+    collected.find(asset=>asset.id===id) ||
+    defaults.find((asset) => asset.id === id) ||
     importedNoteReferences.find((asset) => asset.id === id);
+  const referenceTarget = (ids: number[]) =>
+    ids.map(id => studioImageId(getWorkflowReferenceAsset(id)?.image)).find(Boolean);
+  const chooseTarget = (id?: StudioId) => {
+    if (!id || id === target || resumedProject) return;
+    setTarget(id);
+    setStudioId(id);
+    setSelectedGridImage(null);
+    setHasGeneratedImages(false);
+    setHasReturnedFromGeneratedStep(false);
+    setHasUnsavedChanges(true);
+    setPromptDraft(current => current === character.prompt ? studioCharacter(id).prompt : current);
+  };
+  const addReferences = (ids: number[], includeTarget = true) => {
+    if (includeTarget && !selectedReferences.length && workflowStep === "prompt" && !resumedProject) {
+      const first = referenceTarget(ids);
+      if (first) {
+        chooseTarget(first);
+        if (!promptDraft.trim() && !isWritingPrompt) {
+          const next = studioCharacter(first);
+          startConversation(next.name + " 레퍼런스를 가져왔어요.", next.prompt, ["subject", "detail"]);
+        }
+      }
+    }
+    setSelectedReferences(prev => Array.from(new Set([...prev, ...ids])));
+    setHasUnsavedChanges(true);
+  };
+  const removeReference = (id: number) => {
+    const remaining = selectedReferences.filter(ref => ref !== id);
+    if (selectedReferences[0] === id && workflowStep === "prompt") chooseTarget(referenceTarget(remaining));
+    setSelectedReferences(remaining);
+    setHasUnsavedChanges(true);
+  };
   const hasSelectedGeneratedImage = selectedGridImage !== null;
   const hasGeneratedImageSelection = generatedImageSelectionDraft.length >= 3;
   const editingGeneratedImageHistory: GeneratedImageHistoryVersion[] =
@@ -393,13 +363,13 @@ export default function FullWorkflowPage({
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const rawReturnState = window.sessionStorage.getItem("neopoly:return-to-generated-images");
+    const rawReturnState = workflowStorage().getItem("neopoly:return-to-generated-images");
     if (!rawReturnState) return;
 
-    window.sessionStorage.removeItem("neopoly:return-to-generated-images");
+    workflowStorage().removeItem("neopoly:return-to-generated-images");
 
     let returnState: {
-      isOrcWorkflow?: boolean;
+      concept?: boolean;
       selectedGridImage?: number;
       isTurnaroundSelected?: boolean;
       isModularSelected?: boolean;
@@ -411,24 +381,30 @@ export default function FullWorkflowPage({
       returnState = {};
     }
 
-    setWorkflowStep("image-generation");
+    setWorkflowStep(returnState.concept ? "prompt" : "image-generation");
     setRightPanelMode("prompt");
-    setHasGeneratedImages(true);
-    setHasReturnedFromGeneratedStep(true);
+    setHasGeneratedImages(!returnState.concept);
+    setHasReturnedFromGeneratedStep(!returnState.concept);
     setHasUnsavedChanges(false);
-    setSelectedGridImage(returnState.selectedGridImage ?? 0);
+    const savedIndex = Number.isSafeInteger(returnState.selectedGridImage) && returnState.selectedGridImage >= 0
+      ? returnState.selectedGridImage : 0;
+    setSelectedGridImage(savedIndex);
+    setGeneratedImageCount(restoredConceptCount(savedIndex));
     setIsTurnaroundSelected(returnState.isTurnaroundSelected ?? true);
     setIsModularSelected(returnState.isModularSelected ?? false);
 
-    const session = readJSON<PromptSession | null>(PROMPT_SESSION_KEY, null, window.sessionStorage);
-    if (session && session.projectId === (resumedProject?.id ?? null)) {
+    const session = readJSON<PromptSession | null>(PROMPT_SESSION_KEY, null, workflowStorage());
+    if (session && (session.studioId ?? 2) === target && Array.isArray(session.messages) && Array.isArray(session.importedReferences) && session.projectId === (resumedProject?.id ?? null)) {
       setActiveProject(session.projectId ?? Date.now());
       setMessages(session.messages);
       setPromptDraft(session.prompt);
       setFilledTopics(session.filled);
-      setImportedNoteReferences(session.importedReferences);
-      setSelectedReferences(session.references);
-      setIsOrcWorkflow(returnState.isOrcWorkflow ?? true);
+      const safe=session.importedReferences.filter(ref=>studioImageId(ref.image));
+      setImportedNoteReferences(safe);
+      setSelectedReferences(session.references.filter(id=>studioImageId(getWorkflowReferenceAsset(id)?.image)||safe.some(ref=>ref.id===id)));
+      setGeneratedImageVersions(session.versions??{});
+      setGeneratedImageHistories(session.histories??{});
+      setGeneratedImageCount(restoredConceptCount(savedIndex, session.imageCount));
       return;
     }
 
@@ -438,30 +414,9 @@ export default function FullWorkflowPage({
       return;
     }
 
-    const restoredProjectId = Date.now();
-    const shouldUseOrcWorkflow = returnState.isOrcWorkflow ?? true;
-
-    setProjects((prev) => [
-      {
-        id: restoredProjectId,
-        name: shouldUseOrcWorkflow ? "오크 전사 모델링" : "이전 작업",
-        status: "In Progress",
-        statusColor: COLORS.gold,
-        date: new Date().toLocaleDateString("ko-KR").replace(/\./g, "."),
-        image: shouldUseOrcWorkflow ? "/images/orc/orc_2D_front.png" : "",
-      },
-      ...prev,
-    ]);
-    setActiveProject(restoredProjectId);
-    startConversation(
-      "이전 작업을 불러왔어요.",
-      shouldUseOrcWorkflow
-        ? "강인한 오크 전사 캐릭터. 초록 피부, 무거운 가죽과 금속 장비, 나무 몽둥이, 게임용 3D 모델링에 적합한 선명한 실루엣."
-        : "",
-      shouldUseOrcWorkflow ? ["subject", "detail"] : [],
-    );
-    setSelectedReferences(shouldUseOrcWorkflow ? ORC_WORKFLOW_REFERENCE_IDS : []);
-    setIsOrcWorkflow(shouldUseOrcWorkflow);
+    setActiveProject(Date.now());
+    startConversation("이전 작업의 시안과 레퍼런스를 불러왔어요.", character.prompt, ["subject", "detail"]);
+    setSelectedReferences(defaults.map(ref => ref.id));
   }, []);
 
   const handleGeneratedImageSelect = (imageIndex: number) => {
@@ -473,18 +428,40 @@ export default function FullWorkflowPage({
       return;
     }
     setSelectedGridImage(imageIndex);
+    if (mobile && selectedGridImage===null) setIsTurnaroundSelected(true);
   };
 
-  const handleGenerateMoreImages = () => {
-    if (isGeneratingMoreImages) return;
-    setIsGeneratingMoreImages(true);
-    window.setTimeout(() => {
-      setGeneratedImageCount((current) => current + 4);
+  useEffect(() => {
+    if (!isGeneratingMoreImages || workflowStep !== "image-generation") return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pendingBatch.current?.scrollIntoView({ block: "start", behavior: reducedMotion ? "instant" : "smooth" });
+    const timer = window.setTimeout(() => {
+      setGeneratedImageCount((current) => current + CONCEPT_BATCH_SIZE);
       setIsGeneratingMoreImages(false);
-    }, 1200);
-  };
+    }, IMAGE_GENERATION_LOADING_MS);
+    return () => window.clearTimeout(timer);
+  }, [isGeneratingMoreImages, workflowStep]);
+
+  // Bring the saved choice back into view without scrolling on every selection.
+  useEffect(() => {
+    if (workflowStep !== "image-generation" || !hasReturnedFromGeneratedStep) return;
+    imageGrid.current?.querySelector('[aria-pressed="true"]')?.parentElement?.scrollIntoView({ block: "nearest" });
+  }, [workflowStep, hasReturnedFromGeneratedStep, activeProject]);
+
+  const generateMoreButton = (
+    <button
+      type="button"
+      disabled={isGeneratingMoreImages || isGeneratingInitialImages}
+      onClick={() => setIsGeneratingMoreImages(true)}
+      className="flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-brand-primary/45 bg-brand-primary/10 px-3 py-2 text-[14px] font-medium leading-6 text-brand-primary transition hover:border-brand-primary hover:bg-brand-primary/15 disabled:cursor-wait disabled:opacity-60 md:min-h-10 md:w-auto"
+    >
+      {isGeneratingMoreImages ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
+      {isGeneratingMoreImages ? "추가 생성 중" : `${CONCEPT_BATCH_SIZE}장 더 생성`}
+    </button>
+  );
 
   const openGeneratedImageEditor = (imageIndex: number) => {
+    setSelectedGridImage(imageIndex);
     if (regeneratingImageIndex === imageIndex) return;
     const activeVersionId = generatedImageVersions[imageIndex] ?? 0;
     const activeVersion =
@@ -600,28 +577,59 @@ export default function FullWorkflowPage({
 
   const savePromptSession = () => {
     const session: PromptSession = {
+      studioId: target,
       projectId: resumedProject?.id ?? null,
       messages,
       prompt: promptDraft,
       filled: filledTopics,
       references: selectedReferences,
       importedReferences: importedNoteReferences,
+      versions: generatedImageVersions, histories: generatedImageHistories, imageCount: generatedImageCount,
     };
-    writeJSON(PROMPT_SESSION_KEY, session, window.sessionStorage);
+    const flow = readFlow();
+    if((flow.studioId ?? 2) !== target || flow.selectedGridImage !== selectedGridImage){
+      workflowStorage().removeItem(TURNAROUND_MODULE_SESSION_KEY);
+      workflowStorage().removeItem("neopoly:draft-turnaround");
+    }
+    return writeJSON(FLOW_KEY,{
+      projectId: session.projectId ?? flow.projectId,
+      selectedGridImage, studioId: target, isTurnaroundSelected, isModularSelected,
+    },workflowStorage()) &&
+      writeJSON(PROMPT_SESSION_KEY, session, workflowStorage());
+  };
+
+  const saveImageStep = () => {
+    if (selectedGridImage===null) return;
+    setNotice(savePromptSession() && saveMobileDraft({stage:"image",studioId:target,selectedGridImage}) ?
+      "프로젝트에 저장했습니다. 내 프로젝트에서 이어갈 수 있어요." : "저장 공간을 확인해 주세요.");
+  };
+  const saveToBoard = (i: number) => {
+    const image = getGeneratedImageSource(i);
+    if (savedImages.has(image)) {
+      setNotice("이미 보드에 저장된 시안입니다.");
+      return;
+    }
+    const asset = {
+      ...ASSETS[target - 1], id: Date.now(), image, title: `${character.name} 시안 ${i + 1}`,
+      badge: "A", likes: "0", views: "0",
+    };
+    const saved = setCollected(refs => refs.some(ref => ref.image === image) ? refs : [...refs, asset]);
+    setNotice(saved ? "레퍼런스 보드에 저장했습니다." : "저장 공간을 확인해 주세요.");
   };
 
   const handleDirectModeling = () => {
+    if(mobile){saveImageStep();return;}
     if (!hasSelectedGeneratedImage) return;
-    savePromptSession();
+    if (!savePromptSession()) { setNotice("저장 공간을 확인해 주세요."); return; }
     if (typeof window !== "undefined") {
-      requestModelGeneration(window.sessionStorage, "direct");
+      requestModelGeneration(workflowStorage(), "direct");
     }
     onNavigate?.("modeling_generation");
   };
 
   const handleRefineSelectedSettings = () => {
     if (!hasSelectedGeneratedImage) return;
-    savePromptSession();
+    if (!savePromptSession()) { setNotice("저장 공간을 확인해 주세요."); return; }
     const nextStep = resolveImageWorkflowNextStep(
       isTurnaroundSelected,
       isModularSelected,
@@ -629,12 +637,13 @@ export default function FullWorkflowPage({
 
     if (nextStep.page === "turnaround" && onNavigate) {
       if (typeof window !== "undefined") {
-        requestTurnaroundFlow(window.sessionStorage, {
+        requestTurnaroundFlow(workflowStorage(), {
+          projectId: readFlow().projectId,
           startTab: nextStep.startTab,
           isTurnaroundSelected,
           isModularSelected,
           selectedGridImage,
-          isOrcWorkflow,
+          studioId: target,
         });
       }
       onNavigate("turnaround");
@@ -642,23 +651,104 @@ export default function FullWorkflowPage({
     }
 
     if (typeof window !== "undefined") {
-      requestModelGeneration(window.sessionStorage, "image-generation");
+      requestModelGeneration(workflowStorage(), "image-generation");
     }
     onNavigate?.("modeling_generation");
   };
 
-  const DUMMY_GENERATED_IMAGES = [
-    "/images/orc/orc_create01.png",
-    "/images/orc/orc_create02.png",
-    "/images/orc/orc_create03.png",
-    "/images/orc/orc_create04.png",
-  ];
+  const getGeneratedImageSource = (imageIndex: number) => studioSource(target, imageIndex);
 
-  const GENERATED_IMAGE_BACKGROUNDS = ["#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF"];
-  const getGeneratedImageSource = (imageIndex: number) =>
-    DUMMY_GENERATED_IMAGES[imageIndex % DUMMY_GENERATED_IMAGES.length];
-  const getGeneratedImageBackground = (imageIndex: number) =>
-    GENERATED_IMAGE_BACKGROUNDS[imageIndex % GENERATED_IMAGE_BACKGROUNDS.length];
+  const renderConceptCard = (i: number) => {
+    const source = getGeneratedImageSource(i);
+    const saved = savedImages.has(source);
+    return (
+      <div
+        key={i}
+        role="button"
+        aria-label={`시안 ${i+1} 선택`}
+        aria-pressed={selectedGridImage===i}
+        tabIndex={0}
+        onClick={() => handleGeneratedImageSelect(i)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          handleGeneratedImageSelect(i);
+        }}
+        style={{ backgroundColor: "#fff" }}
+        className={`np-dark-media np-generated-image-card group relative block h-full w-full overflow-hidden rounded-xl border-[2px] transition-all duration-300 ${
+          selectedGridImage === i ? "border-brand-primary" : "border-[#1F2329] hover:border-[#555A64]"
+        } ${regeneratingImageIndex === i ? "cursor-wait" : ""}`}
+      >
+        <img
+          referrerPolicy="no-referrer"
+          src={`${source}?edit=${generatedImageVersions[i] ?? 0}&slot=${i}`}
+          alt={`생성 이미지 ${i + 1}`}
+          className="absolute inset-0 h-full w-full object-contain"
+        />
+
+        {/* Status Badge */}
+        <div className="absolute top-4 left-4 flex items-center gap-2 z-10">
+           {selectedGridImage === i && (
+             <div className="w-6 h-6 rounded-full bg-brand-primary flex items-center justify-center text-black shadow-lg">
+               <Check className="w-4 h-4 stroke-[3]" />
+             </div>
+           )}
+        </div>
+
+        {/* Top Actions Bar (Hover) */}
+        <div className="np-generated-image-actions absolute inset-x-0 top-0 flex items-center justify-end bg-gradient-to-b from-black/60 to-transparent p-2 pb-10 md:p-4 md:pb-12">
+          <div className="flex items-center gap-1.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                openGeneratedImageEditor(i);
+              }}
+              className="np-generated-image-action np-generated-image-action-edit flex h-8 w-8 items-center justify-center rounded-full text-white backdrop-blur-md"
+              title={`시안 ${i + 1} 수정`}
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                const link=document.createElement("a");
+                link.href=source;
+                link.download="NeoPoly-"+character.slug+"-"+(i+1)+(link.href.endsWith(".png") ? ".png" : ".webp");
+                link.click();
+              }}
+              className="np-generated-image-action w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center"
+              title="이미지 다운로드"
+            >
+              <Download className="w-4 h-4 text-white" />
+            </button>
+            <button
+              type="button"
+              onClick={(event) => { event.stopPropagation(); saveToBoard(i); }}
+              className="np-generated-image-action group/save relative flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md"
+              aria-label="레퍼런스에 저장"
+              aria-pressed={saved}
+            >
+              <Star className="h-[18px] w-[18px]" fill={saved ? "currentColor" : "none"} aria-hidden="true" />
+              <span
+                role="tooltip"
+                className="pointer-events-none invisible absolute right-0 bottom-full z-20 mb-2 w-max rounded-md border border-border-primary bg-surface-secondary px-2.5 py-1.5 text-[12px] leading-[18px] font-medium text-text-primary shadow-lg group-hover/save:visible group-focus-visible/save:visible md:top-full md:bottom-auto md:mt-2 md:mb-0"
+              >
+                레퍼런스에 저장
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {regeneratingImageIndex === i && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
+            <LoadingIndicator size="md" label="수정 시안 생성 중" layout="stacked" />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const buildPromptFromNotes = (noteIds: number[]) => {
     const selectedNotes = getSelectedNotes(noteIds);
@@ -679,7 +769,7 @@ export default function FullWorkflowPage({
 
     const noteReferences = buildNoteReferenceAssets(selectedNotes);
     const noteReferenceIds = noteReferences.map((asset) => asset.id);
-    const hasOrcNote = selectedNotes.some(noteIsOrcRelated);
+    if (!selectedReferences.length && workflowStep === "prompt") chooseTarget(studioNoteId(selectedNotes[0]));
 
     setPromptDraft([finishWritingPrompt().trim(), notePrompt].filter(Boolean).join("\n\n"));
     const filled = PROMPT_TOPICS.map((topic) => topic.id).filter((id) => filledTopics.includes(id) || id === "subject" || id === "detail");
@@ -694,13 +784,12 @@ export default function FullWorkflowPage({
       return Array.from(nextByImage.values());
     });
     setSelectedReferences((prev) => Array.from(new Set([...prev, ...noteReferenceIds])));
-    if (hasOrcNote) setIsOrcWorkflow(true);
     setHasUnsavedChanges(true);
   };
 
   /** Load a saved project's own text and images into the prompt step. */
   const fillFromProject = (project: Project) => {
-    const references = buildResumeReferences(project);
+    const references = buildResumeReferences(project).filter(ref=>studioImageId(ref.image));
     setActiveProject(project.id);
     startConversation(
       `${project.name} 프로젝트를 불러왔어요. 저장된 설명과 레퍼런스를 넣어 두었습니다.`,
@@ -709,13 +798,17 @@ export default function FullWorkflowPage({
     );
     setImportedNoteReferences(references);
     setSelectedReferences(references.map((reference) => reference.id));
-    setIsOrcWorkflow(hasPreparedResults(project));
+    const id = studioProjectId(project);
+    if (id) setTarget(id);
   };
 
   const handleResumeProject = (project: Project) => {
-    const target = getResumeTarget(project.status);
+    const studioId = studioProjectId(project);
+    if (!studioId) return;
+    const target = getResumeTarget(mobile ? "Turnaround" : project.status);
     setIsProjectPopupOpen(false);
     onResumeProject?.({
+      studioId,
       id: project.id,
       name: project.name,
       hasOwnResults: hasPreparedResults(project),
@@ -732,17 +825,7 @@ export default function FullWorkflowPage({
       return;
     }
 
-    // Leftovers from another project must not open here.
-    window.sessionStorage.removeItem(TURNAROUND_MODULE_SESSION_KEY);
-    window.sessionStorage.removeItem(MODEL_GENERATION_REQUEST_KEY);
-    const startTab = target.page === "turnaround" ? target.tab : "turnaround";
-    requestTurnaroundFlow(window.sessionStorage, {
-      startTab,
-      isTurnaroundSelected: true,
-      isModularSelected: target.page === "modeling_generation" || startTab === "modular",
-      selectedGridImage: 0,
-      isOrcWorkflow: hasPreparedResults(project),
-    });
+    restoreProjectStage(project, mobile ? "Turnaround" : project.status);
     onNavigate?.(target.page);
   };
 
@@ -751,42 +834,27 @@ export default function FullWorkflowPage({
     referenceIds = stagedReferences,
   ) => {
     onResumeProject?.(null);
+    clearWorkflowSession();
     const selectedNotes = getSelectedNotes(noteIds);
-    const hasOrcNote = selectedNotes.some(noteIsOrcRelated);
+    const id = selectedNotes.map(studioNoteId).find(Boolean) ?? referenceTarget(referenceIds) ?? target;
+    setTarget(id);
+    setStudioId(id);
     const notePrompt = buildPromptFromNotes(noteIds);
     const noteReferenceAssets = buildNoteReferenceAssets(selectedNotes);
     const noteReferenceIds = noteReferenceAssets.map((asset) => asset.id);
 
     setImportedNoteReferences(noteReferenceAssets);
-    const mergedRefIds = Array.from(new Set([...referenceIds, ...noteReferenceIds]));
+    const mergedRefIds = Array.from(new Set([...noteReferenceIds, ...referenceIds]));
     setSelectedReferences(mergedRefIds);
 
-    // Create a new project instance
-    const newProjectId = Date.now();
-    const newProject = {
-      id: newProjectId,
-      name: hasOrcNote ? "오크 전사 모델링" : "새로운 프로젝트",
-      status: "Just Started",
-      statusColor: COLORS.gold,
-      date: new Date().toLocaleDateString("ko-KR").replace(/\./g, "."),
-      image:
-        hasOrcNote
-          ? "/images/orc/orc_2D_front.png"
-          : mergedRefIds.length > 0
-          ? getWorkflowReferenceAsset(mergedRefIds[0])?.image || ""
-          : "",
-    };
-
-    setProjects((prev) => [newProject, ...prev]);
-    setActiveProject(newProjectId);
+    setActiveProject(Date.now());
     startConversation(
       notePrompt
         ? "노트 내용을 프롬프트에 넣었어요."
         : `레퍼런스 ${mergedRefIds.length}장을 가져왔어요.`,
-      notePrompt,
-      notePrompt ? ["subject", "detail"] : [],
+      notePrompt || studioCharacter(id).prompt,
+      ["subject", "detail"],
     );
-    setIsOrcWorkflow(hasOrcNote);
     setWorkflowStep("prompt");
     setRightPanelMode("prompt");
     setHasGeneratedImages(false);
@@ -798,24 +866,13 @@ export default function FullWorkflowPage({
 
   const handleStartEmptyProject = () => {
     onResumeProject?.(null);
+    clearWorkflowSession();
     setSelectedReferences([]);
     setImportedNoteReferences([]);
     setStagedNotes([]);
     setStagedReferences([]);
-    setIsOrcWorkflow(false);
-
-    const newProjectId = Date.now();
-    const newProject = {
-      id: newProjectId,
-      name: "새 프로젝트",
-      status: "Just Started",
-      statusColor: COLORS.gold,
-      date: new Date().toLocaleDateString("ko-KR").replace(/\./g, "."),
-      image: "",
-    };
-
-    setProjects((prev) => [newProject, ...prev]);
-    setActiveProject(newProjectId);
+    setStudioId(target);
+    setActiveProject(Date.now());
     startConversation("대화로 이미지 프롬프트를 함께 써 볼게요.");
     setHasGeneratedImages(false);
     setHasReturnedFromGeneratedStep(false);
@@ -823,6 +880,7 @@ export default function FullWorkflowPage({
   };
 
   const returnToPrompt = () => {
+    setIsGeneratingMoreImages(false);
     setWorkflowStep("prompt");
     setRightPanelMode("prompt");
     setHasReturnedFromGeneratedStep(true);
@@ -831,8 +889,13 @@ export default function FullWorkflowPage({
 
   const handleGenerateImage = () => {
     if (isGeneratingInitialImages) return;
-    finishWritingPrompt();
+    const prompt = finishWritingPrompt();
+    if (!resumedProject && !selectedReferences.length) chooseTarget(studioPromptId(prompt));
     setWorkflowStep("image-generation");
+    setSelectedGridImage(null);
+    setGeneratedImageVersions({});
+    setGeneratedImageHistories({});
+    setGeneratedImageCount(CONCEPT_BATCH_SIZE);
     startImageGenerationLoading({
       setLoading: setIsGeneratingInitialImages,
       onComplete: () => {
@@ -888,8 +951,9 @@ export default function FullWorkflowPage({
         />
       )}
 
+      {notice && <div role="status" className="fixed top-20 left-1/2 z-[330] w-max max-w-[90vw] -translate-x-1/2 rounded-xl border border-border-primary bg-surface-primary px-5 py-3 text-[14px] leading-6 text-text-primary shadow-xl">{notice}</div>}
       {/* Main Content Area */}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto custom-scrollbar lg:flex-row lg:overflow-hidden">
+      <main ref={workspace} className="relative flex min-w-0 flex-1 flex-col overflow-y-auto custom-scrollbar lg:flex-row lg:overflow-hidden">
         {activeProject === null ? (
           <div className="relative flex h-full w-full flex-1 flex-col items-center justify-start overflow-y-auto bg-[#050505] p-4 custom-scrollbar sm:p-8 lg:justify-center">
             <div className="flex min-h-full w-full max-w-[1200px] flex-col items-center justify-center py-10 sm:py-12 lg:min-h-[60vh] lg:pb-16 lg:pt-0">
@@ -900,9 +964,7 @@ export default function FullWorkflowPage({
                 새로운 작업 시작하기
               </h2>
               <p className="mb-8 max-w-xl text-center text-[14px] leading-[1.65] text-neutral-300 sm:mb-12 sm:text-[16px]">
-                바로 빈 캔버스에서 아이디어를 펼치거나,
-                <br />
-                미리 정리해둔 보드 자료를 세팅하고 시작할 수 있습니다.
+                빈 프로젝트로 시작하거나 저장한 작업과 보드 자료를 불러오세요.
               </p>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 lg:gap-8 xl:gap-10 w-full">
@@ -919,7 +981,7 @@ export default function FullWorkflowPage({
                     빈 프로젝트로 시작
                   </h3>
                   <p className="text-[15px] text-neutral-300 relative z-10 leading-[1.65] mb-auto shrink-0 whitespace-pre-line">
-                    {"아무 제약 없이 깨끗한 상태에서\n자유롭게 구상을 시작합니다."}
+                    {"프롬프트 도우미와 대화하며\n아이디어를 구체화합니다."}
                   </p>
                 </button>
 
@@ -1053,95 +1115,35 @@ export default function FullWorkflowPage({
                   title="이미지 생성"
                   section="image"
                   currentStep="image-generation"
+                  actions={<>
+                    {!mobile && !isGeneratingInitialImages && generateMoreButton}
+                    <button disabled={selectedGridImage===null} onClick={saveImageStep} className="whitespace-nowrap rounded-lg border border-border-primary px-3 py-2 text-[14px] leading-6 text-brand-primary disabled:opacity-40">{mobile?"저장":"프로젝트에 저장"}</button>
+                  </>}
                 />
-                <div className="relative min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar lg:p-6 2xl:p-8">
+                <div className="relative min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar md:py-0 lg:px-6 2xl:px-8">
                   {isGeneratingInitialImages ? (
                     <div className="flex min-h-full items-center justify-center">
                       <LoadingIndicator size="lg" label="이미지 생성 중" layout="stacked" />
                     </div>
                   ) : (
-                  <div className="mx-auto flex min-h-full w-full max-w-[2200px] flex-col">
-                  <div
-                    className={`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:gap-4 2xl:gap-5 ${
-                      generatedImageCount <= 4
-                        ? "min-h-[calc(100dvh-180px)] flex-1 grid-rows-none sm:grid-rows-2"
-                        : "auto-rows-[minmax(260px,42dvh)] sm:auto-rows-[minmax(320px,42dvh)]"
-                    }`}
-                  >
-                    {Array.from({ length: generatedImageCount }, (_, i) => i).map((i) => (
-                      <div
-                        key={i}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handleGeneratedImageSelect(i)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter" && event.key !== " ") return;
-                          event.preventDefault();
-                          handleGeneratedImageSelect(i);
-                        }}
-                        style={{ backgroundColor: getGeneratedImageBackground(i) }}
-                        className={`np-dark-media np-generated-image-card group relative block h-full w-full overflow-hidden rounded-xl border-[2px] transition-all duration-300 ${
-                          selectedGridImage === i ? "border-brand-primary" : "border-[#1F2329] hover:border-[#555A64]"
-                        } ${regeneratingImageIndex === i ? "cursor-wait" : ""}`}
-                      >
-                        <img
-                          referrerPolicy="no-referrer"
-                          src={`${getGeneratedImageSource(i)}?edit=${generatedImageVersions[i] ?? 0}&slot=${i}`}
-                          alt={`생성 이미지 ${i + 1}`}
-                          className="absolute inset-0 h-full w-full object-contain"
-                        />
-                        
-                        {/* Status Badge */}
-                        <div className="absolute top-4 left-4 flex items-center gap-2 z-10">
-                           {selectedGridImage === i && (
-                             <div className="w-6 h-6 rounded-full bg-brand-primary flex items-center justify-center text-black shadow-lg">
-                               <Check className="w-4 h-4 stroke-[3]" />
-                             </div>
-                           )}
-                        </div>
-
-                        {/* Top Actions Bar (Hover) */}
-                        <div className="np-generated-image-actions absolute inset-x-0 top-0 flex items-center justify-end bg-gradient-to-b from-black/60 to-transparent p-2 pb-10 opacity-100 transition-opacity duration-300 md:p-4 md:pb-12 md:opacity-0 md:group-hover:opacity-100">
-                          <div className="flex items-center gap-1.5 sm:gap-3">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                openGeneratedImageEditor(i);
-                              }}
-                              className="np-generated-image-action np-generated-image-action-edit flex h-8 w-8 items-center justify-center rounded-full text-white backdrop-blur-md"
-                              title={`시안 ${i + 1} 수정`}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => event.stopPropagation()}
-                              className="np-generated-image-action w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center"
-                              title="이미지 다운로드"
-                            >
-                              <Download className="w-4 h-4 text-white" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => event.stopPropagation()}
-                              className="np-generated-image-action w-8 h-8 rounded-full backdrop-blur-md flex items-center justify-center"
-                              title="보드에 저장"
-                            >
-                              <Bookmark className="w-4 h-4 text-white" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {regeneratingImageIndex === i && (
-                          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
-                            <LoadingIndicator size="md" label="수정 시안 생성 중" layout="stacked" />
-                          </div>
-                        )}
+                  <div ref={imageGrid} className="np-variant-grid mx-auto flex w-full max-w-[2200px] flex-col gap-3 md:h-full md:gap-0">
+                    <span role="status" className="sr-only">
+                      {isGeneratingMoreImages ? `시안 ${CONCEPT_BATCH_SIZE}장 추가 생성 중` : `생성된 시안 총 ${generatedImageCount}장`}
+                    </span>
+                    {Array.from({ length: generatedImageCount / CONCEPT_BATCH_SIZE }, (_, batch) => (
+                      <div key={batch} className={conceptBatchClass} role="group" aria-label={`시안 묶음 ${batch + 1}`}>
+                        {conceptSlots.map(slot => renderConceptCard(batch * CONCEPT_BATCH_SIZE + slot))}
                       </div>
                     ))}
+                    {isGeneratingMoreImages && (
+                      <div ref={pendingBatch} className={conceptBatchClass} aria-hidden="true">
+                        {conceptSlots.map(slot => (
+                          <div key={slot} className="np-generated-image-card rounded-xl border border-border-primary bg-surface-primary motion-safe:animate-pulse" />
+                        ))}
+                      </div>
+                    )}
+                    {mobile && generateMoreButton}
                   </div>
-                </div>
                   )}
               </div>
               </div>
@@ -1154,14 +1156,7 @@ export default function FullWorkflowPage({
               <div className="flex h-[70dvh] w-full flex-shrink-0 flex-col overflow-hidden border-t border-[#1F2329] bg-[#050505] lg:h-full lg:w-[420px] lg:border-l lg:border-t-0 xl:w-[480px] 2xl:w-[550px]">
                 {rightPanelMode === "prompt" ? (
                 <>
-                  <WorkflowSidebarHeader
-                    title="이미지 프롬프트"
-                    action={
-                      <span className="text-[14px] text-neutral-500">
-                        레퍼런스 {selectedReferences.length}개
-                      </span>
-                    }
-                  />
+                  <WorkflowSidebarHeader title="이미지 프롬프트" />
                   <div className="flex-1 flex flex-col overflow-y-auto p-6 pb-0 gap-4">
                     <section className="np-prompt-card flex min-h-[220px] flex-1 flex-col rounded-xl border border-[#1F2329] bg-[#0A0B0D] p-4" aria-label="이미지 프롬프트">
                       <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
@@ -1239,10 +1234,7 @@ export default function FullWorkflowPage({
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setSelectedReferences((prev) =>
-                                        prev.filter((refId) => refId !== id),
-                                      );
-                                      setHasUnsavedChanges(true);
+                                      removeReference(id);
                                     }}
                                     aria-label="레퍼런스 제거"
                                     className="absolute right-2 top-2 z-20 rounded-md border border-white/10 bg-black/60 p-1.5 text-white/70 opacity-100 backdrop-blur-sm transition-opacity hover:text-white md:opacity-0 md:group-hover:opacity-100"
@@ -1526,7 +1518,7 @@ export default function FullWorkflowPage({
               )}
             </div>
             )) : (
-              <div className="flex h-[70dvh] w-full flex-shrink-0 flex-col overflow-hidden border-t border-[#1F2329] bg-[#050505] lg:h-full lg:w-[420px] lg:border-l lg:border-t-0 xl:w-[480px] 2xl:w-[550px]">
+              <div className="np-image-options flex h-[70dvh] w-full flex-shrink-0 flex-col overflow-hidden border-t border-[#1F2329] bg-[#050505] lg:h-full lg:w-[420px] lg:border-l lg:border-t-0 xl:w-[480px] 2xl:w-[550px]">
                 <WorkflowSidebarHeader
                   title="이미지 생성 설정"
                   action={
@@ -1538,75 +1530,39 @@ export default function FullWorkflowPage({
                   }
                 />
                 <div className="flex-1 overflow-y-auto px-5 pt-5 pb-2 custom-scrollbar flex flex-col gap-5">
-                  {/* Reference Settings Area */}
-                  <div className="flex flex-col gap-3">
+                  <section className="flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-[15px] font-medium text-neutral-100">레퍼런스 세부 설정</h3>
-                      <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#2A2E36] text-[14px] text-neutral-400 hover:text-white hover:bg-[#141518] transition-colors">
-                        <RefreshCw className="w-3 h-3" /> 초기화
+                      <h3 className="text-[16px] font-semibold leading-6 text-neutral-100">레퍼런스 세부 설정</h3>
+                      <button type="button" onClick={() => setInfluence({})} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#2A2E36] text-[14px] leading-6 text-neutral-400 hover:text-white hover:bg-[#141518]">
+                        <RefreshCw className="h-3 w-3" /> 초기화
                       </button>
                     </div>
-
-                    <div className="flex flex-col gap-2">
-                      {/* Ref 1 */}
-                      <div className="bg-[#0A0B0D] border border-[#1F2329] rounded-xl p-2.5 flex gap-3 pr-3">
-                        <div className="w-[50px] h-[50px] rounded-lg overflow-hidden shrink-0 border border-[#2A2E36]">
-                          <img referrerPolicy="no-referrer" src={isOrcWorkflow ? "/images/orc/orc_2D_front.png" : ASSETS[3]?.image || ''} className="w-full h-full object-cover" alt="" />
-                        </div>
-                        <div className="flex-1 flex flex-col justify-center">
-                          <div className="flex items-start justify-between mb-1.5">
-                            <span className="text-[14px] font-medium text-neutral-300">{isOrcWorkflow ? "오크 정면 메인 시안" : "메인 컨셉"}</span>
-                            <X className="w-3 h-3 text-neutral-400 hover:text-white cursor-pointer" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[14px] text-neutral-400">영향도</span>
-                            <input type="range" min="0" max="100" defaultValue="85" className="flex-1 accent-brand-primary bg-[#1A1C20] h-1 rounded-lg appearance-none outline-none" />
-                            <span className="text-[14px] text-neutral-400 font-mono w-9 text-right">0.85</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Ref 2 */}
-                      <div className="bg-[#0A0B0D] border border-[#1F2329] rounded-xl p-2.5 flex gap-3 pr-3">
-                        <div className="w-[50px] h-[50px] rounded-lg overflow-hidden shrink-0 border border-[#2A2E36] bg-white">
-                          <img referrerPolicy="no-referrer" src={isOrcWorkflow ? "/images/orc/orc_default_item01.png" : "/images/work_%2014.png"} className="w-full h-full object-cover" alt="" />
-                        </div>
-                        <div className="flex-1 flex flex-col justify-center">
-                          <div className="flex items-start justify-between mb-1.5">
-                            <span className="text-[14px] font-medium text-neutral-300">{isOrcWorkflow ? "스파이크 팔 보호구" : "바지 장신구"}</span>
-                            <X className="w-3 h-3 text-neutral-400 hover:text-white cursor-pointer" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[14px] text-neutral-400">영향도</span>
-                            <input type="range" min="0" max="100" defaultValue="60" className="flex-1 accent-brand-primary bg-[#1A1C20] h-1 rounded-lg appearance-none outline-none" />
-                            <span className="text-[14px] text-neutral-400 font-mono w-9 text-right">0.60</span>
+                    {selectedReferences.map((id, i) => {
+                      const ref = getWorkflowReferenceAsset(id);
+                      if (!ref) return null;
+                      const strength = influence[id] ?? (i === 0 ? 1 : 0.8);
+                      return (
+                        <div key={id} className="flex items-center gap-3 rounded-xl border border-[#1F2329] bg-[#141518] p-2.5">
+                          <img src={ref.image} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                          <div className="min-w-0 flex-1 text-[14px] leading-6 text-neutral-300">
+                            <div className="flex items-center justify-between">
+                              <span className="truncate">{ref.title}</span>
+                              <button type="button" aria-label={ref.title+" 삭제"} onClick={() => removeReference(id)} className="p-1 hover:text-white"><X className="h-4 w-4" /></button>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <input aria-label={ref.title+" 반영 정도"} type="range" min="0" max="1" step="0.05" value={strength}
+                                onChange={e => setInfluence({ ...influence, [id]: Number(e.target.value) })}
+                                className="min-w-0 flex-1 accent-[#E0A12E]" />
+                              <span className="tabular-nums">{strength.toFixed(2)}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-
-                      {/* Ref 3 */}
-                      <div className="bg-[#0A0B0D] border border-[#1F2329] rounded-xl p-2.5 flex gap-3 pr-3">
-                        <div className="w-[50px] h-[50px] rounded-lg overflow-hidden shrink-0 border border-[#2A2E36]">
-                          <img referrerPolicy="no-referrer" src={isOrcWorkflow ? "/images/orc/orc_default_item04.png" : "/images/work_%2015.png"} className="w-full h-full object-cover" alt="" />
-                        </div>
-                        <div className="flex-1 flex flex-col justify-center">
-                          <div className="flex items-start justify-between mb-1.5">
-                            <span className="text-[14px] font-medium text-neutral-300 line-clamp-1">{isOrcWorkflow ? "해골 벨트와 허리 장식" : "무기 디자인, 무기는 왼손에 들고있음"}</span>
-                            <X className="w-3 h-3 text-neutral-400 hover:text-white cursor-pointer shrink-0" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[14px] text-neutral-400 shrink-0">영향도</span>
-                            <input type="range" min="0" max="100" defaultValue="90" className="flex-1 accent-brand-primary bg-[#1A1C20] h-1 rounded-lg appearance-none outline-none" />
-                            <span className="text-[14px] text-neutral-400 font-mono shrink-0 w-9 text-right">0.90</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <button className="w-full py-3 rounded-xl border border-dashed border-[#2A2E36] hover:border-[#555A64] text-neutral-400 hover:text-white text-[14px] flex items-center justify-center gap-2 transition-colors mt-1">
-                        <Plus className="w-4 h-4" /> 레퍼런스 추가
-                      </button>
-                    </div>
-                  </div>
+                      );
+                    })}
+                    <button type="button" onClick={openReferencePopup} className="w-full py-3 rounded-xl border border-dashed border-[#2A2E36] hover:border-[#555A64] text-neutral-400 hover:text-white text-[14px] leading-6 flex items-center justify-center gap-2">
+                      <Plus className="w-4 h-4" /> 레퍼런스 추가
+                    </button>
+                  </section>
 
                   <div className="w-full h-px bg-[#1F2329] my-0 shrink-0"></div>
 
@@ -1629,23 +1585,6 @@ export default function FullWorkflowPage({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={isGeneratingMoreImages}
-                      onClick={handleGenerateMoreImages}
-                      className={`flex self-end items-center justify-center gap-2 rounded-lg border px-4 py-2 text-[14px] font-medium transition ${
-                        isGeneratingMoreImages
-                          ? "cursor-wait border-[#2A2E36] bg-[#111317] text-neutral-500"
-                          : "border-brand-primary/45 bg-brand-primary/10 text-brand-primary hover:border-brand-primary hover:bg-brand-primary/15"
-                      }`}
-                    >
-                      {isGeneratingMoreImages ? (
-                        <LoadingIndicator tone="current" />
-                      ) : (
-                        <Sparkles className="h-4 w-4" />
-                      )}
-                      {isGeneratingMoreImages ? "생성 중" : "생성"}
-                    </button>
                   </div>
                 </div>
 
@@ -1658,6 +1597,7 @@ export default function FullWorkflowPage({
                     <div className="flex gap-2">
                       <button
                         disabled={!hasSelectedGeneratedImage}
+                        aria-pressed={isTurnaroundSelected}
                         onClick={handleToggleTurnaround}
                         className={`flex-1 flex items-center justify-start px-4 py-3.5 rounded-xl border text-[14px] font-medium transition-colors ${!hasSelectedGeneratedImage ? "bg-[#08090B] border-[#1F2329] text-neutral-600 cursor-not-allowed" : isTurnaroundSelected ? "bg-[#141518] border-brand-primary text-brand-primary" : "bg-[#0A0B0D] border-[#2A2E36] text-neutral-400 hover:border-[#555A64] hover:text-white"}`}
                       >
@@ -1669,6 +1609,7 @@ export default function FullWorkflowPage({
                       </button>
                       <button
                         disabled={!hasSelectedGeneratedImage}
+                        aria-pressed={isModularSelected}
                         onClick={handleToggleModular}
                         className={`flex-1 flex items-center justify-start px-4 py-3.5 rounded-xl border text-[14px] font-medium transition-colors ${!hasSelectedGeneratedImage ? "bg-[#08090B] border-[#1F2329] text-neutral-600 cursor-not-allowed" : isModularSelected ? "bg-[#141518] border-brand-primary text-brand-primary" : "bg-[#0A0B0D] border-[#2A2E36] text-neutral-400 hover:border-[#555A64] hover:text-white"}`}
                       >
@@ -1694,7 +1635,7 @@ export default function FullWorkflowPage({
                           onClick={handleDirectModeling}
                           className={`w-[70%] font-medium py-3.5 rounded-xl transition-all flex items-center justify-center gap-1.5 text-[14px] ${hasSelectedGeneratedImage ? "bg-brand-primary hover:bg-[#F0B43A] text-black shadow-[0_0_15px_rgba(224,161,46,0.3)]" : "bg-[#202126] text-neutral-500 cursor-not-allowed"}`}
                         >
-                          3D 모델링 생성 <Box className="w-4 h-4" />
+                          {mobile?"프로젝트에 저장":"3D 모델링 생성"} <Box className="w-4 h-4" />
                         </button>
                       ) : (
                         <button 
@@ -1702,7 +1643,7 @@ export default function FullWorkflowPage({
                           onClick={handleRefineSelectedSettings}
                           className={`w-[70%] font-medium py-3.5 rounded-xl transition-all flex items-center justify-center gap-1.5 text-[14px] ${hasSelectedGeneratedImage ? "bg-brand-primary hover:bg-[#F0B43A] text-black shadow-[0_0_15px_rgba(224,161,46,0.3)]" : "bg-[#202126] text-neutral-500 cursor-not-allowed"}`}
                         >
-                          선택한 설정으로 정교화 <ChevronRight className="w-4 h-4" />
+                          {mobile ? (isTurnaroundSelected ? "턴어라운드 제작" : "자동 분리 시작") : "선택한 설정으로 정교화"} <ChevronRight className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -1729,7 +1670,7 @@ export default function FullWorkflowPage({
               exit={{ opacity: 0, y: 14, scale: 0.98 }}
               transition={{ duration: 0.18 }}
               onMouseDown={(event) => event.stopPropagation()}
-              className="flex max-h-[92dvh] w-full max-w-[1240px] flex-col overflow-hidden rounded-xl border border-[#2A2E36] bg-[#0A0B0D] shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
+              className="np-concept-editor flex max-h-[92dvh] w-full max-w-[1240px] flex-col overflow-hidden rounded-xl border border-[#2A2E36] bg-[#0A0B0D] shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
             >
               <div className="flex items-center justify-between border-b border-[#1F2329] px-5 py-4">
                 <div>
@@ -1760,12 +1701,12 @@ export default function FullWorkflowPage({
                   onPointerMove={handleImageAreaPointerMove}
                   onPointerUp={handleImageAreaPointerUp}
                   onPointerCancel={handleImageAreaPointerUp}
-                  className={`relative h-[clamp(360px,55vh,620px)] touch-none overflow-hidden rounded-lg border bg-white ${
+                  className={`relative aspect-[850/670] w-full md:aspect-auto md:h-[clamp(360px,55vh,620px)] touch-none overflow-hidden rounded-lg border bg-white ${
                     isImageAreaSelectionEnabled
                       ? "cursor-crosshair border-brand-primary"
                       : "border-[#2A2E36]"
                   }`}
-                  style={{ backgroundColor: getGeneratedImageBackground(editingGeneratedImage) }}
+                  style={{ backgroundColor: "#fff" }}
                 >
                   <img
                     src={`${getGeneratedImageSource(editingGeneratedImage)}?edit=${generatedImageVersions[editingGeneratedImage] ?? 0}&slot=${editingGeneratedImage}`}
@@ -1870,7 +1811,7 @@ export default function FullWorkflowPage({
                           >
                             <div
                               className="relative aspect-[4/3] overflow-hidden"
-                              style={{ backgroundColor: getGeneratedImageBackground(editingGeneratedImage) }}
+                              style={{ backgroundColor: "#fff" }}
                             >
                               <img
                                 src={`${getGeneratedImageSource(editingGeneratedImage)}?edit=${version.id}&slot=${editingGeneratedImage}`}
@@ -1891,7 +1832,7 @@ export default function FullWorkflowPage({
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center justify-between gap-4 border-t border-[#1F2329] px-5 py-4">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#1F2329] px-4 py-3">
                 <p className="text-[14px] text-neutral-500">
                   {hasGeneratedImageSelection ? "선택한 영역을 기준으로 수정합니다." : "영역을 선택하지 않으면 이미지 전체를 수정합니다."}
                 </p>
@@ -1901,7 +1842,7 @@ export default function FullWorkflowPage({
                   onClick={closeGeneratedImageEditor}
                   className="rounded-lg border border-[#2A2E36] px-4 py-2.5 text-[14px] font-medium text-neutral-300 transition hover:bg-white/5 hover:text-white"
                 >
-                  취소
+                  {activeEditingVersion ? "수정 완료" : "닫기"}
                 </button>
                 <button
                   type="button"
@@ -1966,7 +1907,7 @@ export default function FullWorkflowPage({
               </div>
               <div className="min-h-0 flex-1 overflow-hidden">
                 {boardPopupView === "notes" ? (
-                  <NotesPage
+                  <NotesPage workflowOnly workflowSelection={boardSelectedNotes}
                     onNavigate={() => {}}
                     isPopup={true}
                     hideSidebar
@@ -1983,7 +1924,7 @@ export default function FullWorkflowPage({
                     }}
                   />
                 ) : (
-                  <ReferencePage
+                  <ReferencePage workflowOnly workflowSelection={boardSelectedReferences}
                     favorites={[]}
                     toggleFavorite={() => {}}
                     onNavigate={() => {}}
@@ -1993,8 +1934,7 @@ export default function FullWorkflowPage({
                     onSelectionChange={setBoardSelectedReferences}
                     onAcceptSelection={(selectedIds) => {
                       if (activeProject !== null) {
-                        setSelectedReferences(Array.from(new Set([...selectedReferences, ...selectedIds])));
-                        setHasUnsavedChanges(true);
+                        addReferences(selectedIds);
                       } else {
                         setStagedReferences(Array.from(new Set([...stagedReferences, ...selectedIds])));
                       }
@@ -2035,8 +1975,7 @@ export default function FullWorkflowPage({
                         appendPromptFromNotes(boardSelectedNotes);
                       }
                       if (boardSelectedReferences.length > 0) {
-                        setSelectedReferences(Array.from(new Set([...selectedReferences, ...boardSelectedReferences])));
-                        setHasUnsavedChanges(true);
+                        addReferences(boardSelectedReferences, boardSelectedNotes.length === 0);
                       }
                       setBoardSelectedNotes([]);
                       setBoardSelectedReferences([]);
@@ -2062,20 +2001,10 @@ export default function FullWorkflowPage({
       <NewProjectModal
         isOpen={isNewProjectModalOpen}
         onClose={() => setIsNewProjectModalOpen(false)}
-        onCreate={(projectName, template) => {
+        studioWorkflow
+        onCreate={() => {
           setIsNewProjectModalOpen(false);
-          const newProjectId = Date.now();
-          const newProject = {
-            id: newProjectId,
-            name: projectName,
-            status: "Just Started",
-            statusColor: COLORS.gold,
-            date: new Date().toLocaleDateString("ko-KR").replace(/\./g, "."),
-            image: "", // blank for now
-          };
-          setProjects((prev) => [newProject, ...prev]);
-          setActiveProject(newProjectId);
-          startConversation("대화로 이미지 프롬프트를 함께 써 볼게요.");
+          handleStartEmptyProject();
         }}
       />
     </div>

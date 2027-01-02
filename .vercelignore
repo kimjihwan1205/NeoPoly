@@ -4,6 +4,8 @@ build/
 coverage/
 node_modules/
 
+public/webp/
+
 # Keep local QA captures and backup files off the deployment upload.
 verification/
 *.bak

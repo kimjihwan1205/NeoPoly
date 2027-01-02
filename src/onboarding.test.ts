@@ -52,11 +52,11 @@ test("every chapter clip and poster ships with the app", () => {
 
 test("copy does not present demo output as live AI generation or a real sale", () => {
   const studio = ONBOARDING_CHAPTERS.find((chapter) => chapter.id === "studio")!;
-  assert.match(studio.note, /시연용 샘플/);
+  assert.match(studio.note, /예시 이미지/);
   assert.match(ONBOARDING_CHAPTERS[3].note, /실제 공개·판매는 되지 않아요/);
   for (const chapter of ONBOARDING_CHAPTERS) {
-    const copy = [...chapter.actions.map((action) => action.label)].join(" ");
-    assert.doesNotMatch(copy, /AI가 (생성|만들)|자동 생성|실시간 생성|직접 해보기/, chapter.id);
+    const copy = [chapter.note, ...chapter.actions.map((action) => action.label)].join(" ");
+    assert.doesNotMatch(copy, /AI가 (생성|만들)|자동 생성|실시간 생성|직접 해보기|시연용|프로토타입/, chapter.id);
   }
 });
 

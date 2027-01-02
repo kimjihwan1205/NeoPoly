@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 import ModalLayer from "./ModalLayer";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -356,12 +357,9 @@ export function AIBoardOrganizer({
                 <h2 className="truncate text-[18px] font-semibold text-white sm:text-[20px]">
                   AI 노트 정리
                 </h2>
-                <span className="hidden rounded-full border border-[#343842] px-2 py-0.5 text-[11px] text-text-tertiary sm:inline">
-                  BETA
-                </span>
               </div>
               <p className="mt-0.5 truncate text-[12px] text-text-tertiary sm:text-[13px]">
-                MVP · 제목·본문·태그를 비교하는 규칙 기반 제안입니다.
+                제목, 본문, 태그를 비교해 연관된 노트를 찾습니다.
               </p>
             </div>
           </div>
@@ -652,7 +650,7 @@ function GroupReview({
                       </span>
                       {note.images[0] && (
                         <img
-                          src={note.images[0]}
+                          loading="lazy" {...responsiveImage(note.images[0], "120px")}
                           alt=""
                           className="h-10 w-10 shrink-0 rounded-md object-cover"
                           referrerPolicy="no-referrer"
@@ -703,7 +701,7 @@ function RelationReview({
         </p>
         <h3 className="mt-2 text-[24px] font-semibold text-white">필요할 때만 관계를 보여줍니다</h3>
         <p className="mt-2 text-[14px] leading-6 text-text-tertiary">
-          노트를 선택하면 가장 강한 연결만 표시해 복잡한 선이 보드를 덮지 않도록 했습니다.
+          노트를 선택하면 연관성이 높은 노트만 선으로 연결됩니다.
         </p>
       </div>
       <div className="mb-5 flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
@@ -818,7 +816,7 @@ function RelationNode({
       <div className="mt-2 flex items-center gap-3">
         {note.images[0] && (
           <img
-            src={note.images[0]}
+            loading="lazy" {...responsiveImage(note.images[0], "120px")}
             alt=""
             className="h-12 w-12 shrink-0 rounded-md object-cover"
             referrerPolicy="no-referrer"
@@ -968,7 +966,7 @@ function ReferenceReview({
               >
                 <div className="relative aspect-[16/10] overflow-hidden bg-[#08090B]">
                   <img
-                    src={reference.image}
+                    loading="lazy" {...responsiveImage(reference.image, "192px")}
                     alt={reference.title}
                     className="h-full w-full object-cover"
                     referrerPolicy="no-referrer"
@@ -1252,7 +1250,7 @@ export function AIOrganizedBoard({
                             </div>
                             {note.images[0] && (
                               <img
-                                src={note.images[0]}
+                                loading="lazy" {...responsiveImage(note.images[0], "120px")}
                                 alt=""
                                 className="h-12 w-12 shrink-0 rounded-md object-cover"
                                 referrerPolicy="no-referrer"

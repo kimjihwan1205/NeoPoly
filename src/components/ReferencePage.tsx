@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -28,6 +29,8 @@ import {
 } from "lucide-react";
 import { ASSETS } from "../App";
 import LoadingIndicator from "./LoadingIndicator";
+import { studioImageId } from "../studioCharacters";
+import { StudioRecommendation } from "./StudioRecommendation";
 import ManualGroupDialog from "./ManualGroupDialog";
 import { useStoredIdSet, useStoredState } from "../localStore";
 
@@ -36,6 +39,8 @@ interface ReferencePageProps {
   toggleFavorite: (id: number) => void;
   onNavigate: (page: string) => void;
   isPopup?: boolean;
+  workflowOnly?: boolean;
+  workflowSelection?: number[];
   /** 바깥에서 이미 좌우 여백을 준 경우(보드) 모바일에서 여백을 겹쳐 주지 않는다. */
   flushOnMobile?: boolean;
   hideSidebar?: boolean;
@@ -114,17 +119,13 @@ const LOW_PRIORITY_KEYWORDS = [
   "사일로",
   "빌딩",
   "스포츠카",
-  "미니언",
+  "바다표범",
   "토피어리",
   "과일",
   "스시",
   "콘솔",
   "주택",
 ];
-
-const VISUAL_DUPLICATE_PENALTIES = new Map<number, number>([
-  [23, 72],
-]);
 
 export const REFERENCE_BOARDS = [
   { id: "character", label: "캐릭터 컨셉", image: "/images/work_%2011.png", keyword: "캐릭터" },
@@ -185,7 +186,6 @@ function referenceScore(asset: ReferenceAsset) {
   const text = `${asset.title} ${asset.type ?? ""} ${asset.category ?? ""} ${asset.image}`.toLowerCase();
 
   if (CURATED_ASSET_IDS.has(asset.id)) score += 80;
-  score -= VISUAL_DUPLICATE_PENALTIES.get(asset.id) ?? 0;
 
   [
     "오크",
@@ -268,6 +268,8 @@ export default function ReferencePage({
   toggleFavorite = () => {},
   onNavigate = () => {},
   isPopup = false,
+  workflowOnly = false,
+  workflowSelection,
   flushOnMobile = false,
   hideSidebar = false,
   showMobileFilters = !isPopup,
@@ -281,7 +283,7 @@ export default function ReferencePage({
   onDissolveAIGroup,
   onCreateManualGroup,
 }: ReferencePageProps) {
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [selectedIds, setSelectedIds] = useState(() => new Set<number>(workflowOnly ? workflowSelection : undefined));
   const [activeBadge, setActiveBadge] = useState("전체");
   const [isBadgeMenuOpen, setIsBadgeMenuOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
@@ -309,12 +311,6 @@ export default function ReferencePage({
   useEffect(() => {
     if (boardCategory) setActiveCategory(boardCategory);
   }, [boardCategory]);
-  useEffect(() => {
-    onSelectionChange?.(Array.from(selectedIds));
-  }, [onSelectionChange, selectedIds]);
-
-
-
 
   useEffect(() => {
     if (!toast) return;
@@ -335,6 +331,11 @@ export default function ReferencePage({
       return scoreDiff || a.id - b.id;
     });
   }, [extraAssets]);
+
+  const eligible = useMemo(() => new Set(allAssets.filter((asset) => studioImageId(asset.image) && !trashIds.has(asset.id)).map((asset) => asset.id)), [allAssets, trashIds]);
+  useEffect(() => {
+    onSelectionChange?.([...selectedIds].filter((id) => !workflowOnly || eligible.has(id)));
+  }, [onSelectionChange, selectedIds, workflowOnly, eligible]);
 
   const displayedAssets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -366,6 +367,11 @@ export default function ReferencePage({
     }
 
     result = [...result].sort((a, b) => {
+      if (workflowOnly && eligible.has(a.id) !== eligible.has(b.id)) return eligible.has(a.id) ? -1 : 1;
+      if (workflowOnly && sortMode !== "name" && !favoritesFirst) {
+        const rank = Number(studioImageId(b.image) === 2) - Number(studioImageId(a.image) === 2);
+        if (rank) return rank;
+      }
       const aFavorite = refFavorites.includes(a.id);
       const bFavorite = refFavorites.includes(b.id);
       if (favoritesFirst && aFavorite !== bFavorite) {
@@ -378,6 +384,7 @@ export default function ReferencePage({
     return result.slice(0, displayLimit);
   }, [
     activeBadge,
+    workflowOnly, eligible,
     activeCategory,
     allAssets,
     boards,
@@ -402,7 +409,7 @@ export default function ReferencePage({
 
   const groupedAssetIds = new Set(aiGroups.flatMap((group) => group.assetIds));
   const selectionHasGroupedAssets = Array.from(selectedIds).some((id) => groupedAssetIds.has(id));
-  const visibleAIGroups = activeCategory === "trash"
+  const visibleAIGroups = workflowOnly || activeCategory === "trash"
     ? []
     : aiGroups
         .map((group) => ({
@@ -421,6 +428,7 @@ export default function ReferencePage({
   };
 
   const toggleAssetSelection = (assetId: number) => {
+    if (workflowOnly && !eligible.has(assetId)) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(assetId)) next.delete(assetId);
@@ -592,7 +600,7 @@ export default function ReferencePage({
 
       <main
         className={`min-w-0 flex-1 ${
-          isPopup
+          workflowOnly ? "flex h-full min-h-0 flex-col overflow-hidden px-3 pt-3 sm:px-6 sm:pt-4" : isPopup
             ? `flex h-full min-h-0 flex-col overflow-hidden pb-6 ${flushOnMobile ? "px-0 pt-1 sm:px-6 sm:pt-4" : "px-6 pt-4"}`
             : "px-4 py-6 overscroll-y-auto sm:px-6 2xl:px-8 min-[2200px]:px-10"
         }`}
@@ -624,7 +632,7 @@ export default function ReferencePage({
 
         {!["favorites", "recent", "trash"].includes(activeCategory) && (
           <>
-            <div className="mb-6 flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className={`flex flex-wrap items-center gap-2 sm:gap-3 ${workflowOnly ? "mb-3" : "mb-6"}`}>
               <div className="relative">
                 <button
                   onClick={() => setIsBoardMenuOpen((open) => !open)}
@@ -695,6 +703,7 @@ export default function ReferencePage({
                 <Search className="absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-neutral-400" />
                 <input
                   type="text"
+                  aria-label="레퍼런스 검색"
                   placeholder="레퍼런스 검색"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -704,6 +713,7 @@ export default function ReferencePage({
 
               <div className="hidden flex-1 xl:block" />
 
+              {!workflowOnly && <>
               <button
                 onClick={openCreateBoard}
                 className="np-light-brand-action flex h-12 w-12 items-center justify-center gap-2 rounded-lg border border-brand-primary/35 bg-brand-primary/10 px-0 text-[14px] font-medium text-brand-primary transition hover:border-brand-primary/60 hover:bg-brand-primary/15 sm:w-auto sm:px-4"
@@ -724,8 +734,9 @@ export default function ReferencePage({
                 <Star className={`h-4 w-4 ${favoritesFirst ? "fill-brand-primary" : ""}`} />
                 <span className="hidden sm:inline">즐겨찾기</span>
               </button>
+              </>}
 
-              <div className="relative">
+              <div className={workflowOnly ? "relative hidden md:block" : "relative"}>
                 <button
                   onClick={() => setIsSortMenuOpen((open) => !open)}
                   className="flex h-12 cursor-pointer items-center rounded-lg border border-[#1C1E24] bg-[#121417] px-3 text-[14px] font-medium text-text-secondary transition hover:bg-surface-primary hover:text-white"
@@ -756,9 +767,11 @@ export default function ReferencePage({
                 )}
               </div>
 
-              <div className="flex h-12 items-center rounded-lg border border-[#1C1E24] bg-[#121417] px-2">
+              <div className={`h-12 items-center rounded-lg border border-[#1C1E24] bg-[#121417] px-2 ${workflowOnly ? "hidden sm:flex" : "flex"}`}>
                 <div className="flex items-center gap-1">
                   <button
+                    aria-label="레퍼런스 그리드 보기"
+                    aria-pressed={viewMode === "grid"}
                     onClick={() => setViewMode("grid")}
                     className={`rounded-md p-1.5 ${
                       viewMode === "grid" ? "bg-[#252830] text-white" : "text-neutral-400 hover:text-white"
@@ -767,6 +780,8 @@ export default function ReferencePage({
                     <LayoutGrid className="h-4 w-4" />
                   </button>
                   <button
+                    aria-label="레퍼런스 목록 보기"
+                    aria-pressed={viewMode === "list"}
                     onClick={() => setViewMode("list")}
                     className={`rounded-md p-1.5 ${
                       viewMode === "list" ? "bg-[#252830] text-white" : "text-neutral-400 hover:text-white"
@@ -820,10 +835,12 @@ export default function ReferencePage({
           </div>
         )}
 
-          <div className="mb-4 hidden items-center gap-2 px-1 text-[13px] text-neutral-400 sm:flex">
+          {workflowOnly ? <p id="workflow-reference-help" className="mb-3 text-[14px] leading-6 text-text-secondary">
+            작업에 사용할 레퍼런스를 선택하세요.
+          </p> : <div className="mb-4 hidden items-center gap-2 px-1 text-[13px] text-neutral-400 sm:flex">
             <CheckSquare className="h-4 w-4 text-neutral-400" />
             이미지를 클릭해서 여러 항목을 선택할 수 있습니다. 선택 후 아래 작업바에서 보드로 묶거나 연결하세요.
-          </div>
+          </div>}
 
           {visibleAIGroups.length > 0 && (
             <section className="mb-8">
@@ -879,7 +896,7 @@ export default function ReferencePage({
                           aria-label={`${asset.title} 선택`}
                         >
                           <img
-                            src={asset.image}
+                            loading="lazy" {...responsiveImage(asset.image, "240px")}
                             alt=""
                             className="np-reference-image aspect-square w-full object-cover transition group-hover/image:scale-[1.04]"
                             referrerPolicy="no-referrer"
@@ -901,7 +918,33 @@ export default function ReferencePage({
             </div>
           )}
 
-          {viewMode === "grid" ? (
+          {workflowOnly ? (
+            <div className={viewMode === "grid" ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" : "grid gap-3"}>
+              {ungroupedAssets.map((asset) => {
+                const allowed = eligible.has(asset.id);
+                const selected = allowed && selectedIds.has(asset.id);
+                return <div key={asset.id} className="relative min-w-0">
+                  <button type="button" disabled={!allowed} aria-pressed={selected} aria-describedby="workflow-reference-help"
+                    onClick={() => toggleAssetSelection(asset.id)}
+                    className={`flex h-full w-full overflow-hidden rounded-lg border bg-surface-primary text-left hover:border-brand-primary ${viewMode === "grid" ? "flex-col" : "items-center"} ${selected ? "border-brand-primary ring-1 ring-brand-primary" : "border-border-primary"}`}>
+                    <span className={`relative block shrink-0 ${viewMode === "grid" ? "aspect-[8/5] w-full" : "h-20 w-24"}`}>
+                      <img loading="lazy" {...responsiveImage(asset.image, allowed && viewMode === "grid" ? "(min-width: 1024px) 25vw, 50vw" : "160px")} alt="" referrerPolicy="no-referrer" className="h-full w-full bg-surface-secondary object-contain" />
+                      {allowed && studioImageId(asset.image) === 2 && <StudioRecommendation />}
+                    </span>
+                    <span className={`min-w-0 max-w-full p-3 ${viewMode === "list" ? "pr-14" : ""}`}>
+                      <span className="block truncate text-[14px] leading-6">{asset.title}</span>
+                      <span className={`block text-[12px] leading-[18px] ${allowed ? "text-brand-primary" : "text-text-tertiary"}`}>{selected ? "선택됨" : allowed ? "선택 가능" : "선택 불가"}</span>
+                    </span>
+                  </button>
+                  {selected && <Check size={22} aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-brand-primary p-1 text-[#050505]" />}
+                  <button type="button" aria-label={`${asset.title} 크게보기`} onClick={() => setPreviewImage(asset)}
+                    className="np-reference-overlay-action absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-full border bg-black/60 text-white">
+                    <Maximize2 size={16} />
+                  </button>
+                </div>;
+              })}
+            </div>
+          ) : viewMode === "grid" ? (
           <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 ${isPopup ? "" : "[grid-auto-flow:dense] [grid-auto-rows:8px]"}`}>
             {ungroupedAssets.map((asset, index) => {
               const profile = MASONRY_PROFILES[(asset.id * 3 + index * 7) % MASONRY_PROFILES.length];
@@ -967,7 +1010,7 @@ export default function ReferencePage({
                 <div className="np-reference-thumbnail relative h-[72px] w-[88px] overflow-hidden rounded-lg sm:h-[90px] sm:w-[120px]">
                   <img
                     referrerPolicy="no-referrer"
-                    src={asset.image}
+                    loading="lazy" {...responsiveImage(asset.image)}
                     alt={asset.title}
                     className="np-reference-image h-full w-full object-cover"
                   />
@@ -1249,7 +1292,7 @@ export default function ReferencePage({
               </button>
               <img
                 referrerPolicy="no-referrer"
-                src={previewImage.image}
+                loading="lazy" {...responsiveImage(previewImage.image, "100vw")}
                 alt={previewImage.title}
                 className="max-h-[85dvh] max-w-[94vw] rounded-lg border border-[#1F2329] object-contain shadow-[0_20px_60px_rgba(0,0,0,0.8)] sm:max-w-[90vw]"
               />
@@ -1373,7 +1416,7 @@ function BoardBtn({
     >
       <span className="flex items-center gap-3.5">
         <span className="h-8 w-8 shrink-0 overflow-hidden rounded-md border border-[#2A2E36]">
-          <img referrerPolicy="no-referrer" src={img} alt="" className="h-full w-full object-cover" />
+          <img referrerPolicy="no-referrer" loading="lazy" {...responsiveImage(img, "160px")} alt="" className="h-full w-full object-cover" />
         </span>
         {label}
       </span>
@@ -1437,7 +1480,7 @@ function ReferenceCard({
       <div className="relative h-full w-full overflow-hidden bg-surface-secondary">
         <img
           referrerPolicy="no-referrer"
-          src={asset.image}
+          loading="lazy" {...responsiveImage(asset.image)}
           alt={asset.title}
           className={`np-reference-image h-full w-full ${isPopup ? "object-contain" : "object-cover"}`}
           style={isPopup ? undefined : { objectPosition }}

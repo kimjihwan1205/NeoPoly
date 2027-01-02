@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { readFlow, readStudioId, useMobileMode, saveMobileDraft, FLOW_KEY, workflowStorage } from "../demoMode";
+import { readJSON, writeJSON } from "../localStore";
+import { getStudioParts, setPartPreview, validPart, type Part } from "../turnaroundParts";
+import { studioCharacter, studioOutfitViews, studioSource, studioViewLabels, studioViews, type StudioId } from "../studioCharacters";
+import TurnaroundModules, { MaskedPart } from "./TurnaroundModules";
+import ModalLayer from "./ModalLayer";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,6 +30,12 @@ import {
   createFallbackConfirmedModuleSession,
   parseTurnaroundModuleSession,
   TURNAROUND_MODULE_SESSION_KEY,
+  TURNAROUND_DRAFT_KEY,
+  restoreTurnaround,
+  type ViewId,
+  type TurnaroundViewVersion,
+  type TurnaroundDraft,
+  type TurnaroundModuleSession,
 } from "../turnaroundModuleSession";
 import {
   getNextTurnaroundView,
@@ -45,14 +57,10 @@ interface TurnaroundPageProps {
   onNavigate?: (page: string) => void;
 }
 
-type ViewId = "front" | "angle" | "side" | "back";
-
 type TurnaroundView = {
   id: ViewId;
   label: string;
-  angle: string;
   img: string;
-  focus: string;
   prompt: string;
 };
 
@@ -69,192 +77,99 @@ type ConsistencyIssue = {
 
 type LassoPoint = { left: number; top: number };
 
-type TurnaroundViewVersion = {
-  id: number;
-  prompt: string;
-  selection: LassoPoint[];
-};
-
-type ModularPart = {
-  id: string;
-  label: string;
-  keyword: string;
-  setName: string;
-  image: string;
-  generatedImage: string;
-  cropSource?: string;
-  color: string;
-  point: { left: string; top: string };
-  area: { left: string; top: string; width: string; height: string };
-  path?: LassoPoint[];
-};
-
 type ModuleSet = {
   id: string;
   title: string;
   tag: string;
   accent: string;
-  assetPrefix: string;
+  variant: number;
 };
 
-type ModuleDraft = {
-  label: string;
-  keyword: string;
-  setName: string;
+const VIEW_IDS: ViewId[] = ["front", "angle", "side", "back"];
+const VIEW_FOCUS: Record<StudioId, string[]> = {
+  1: ["얼굴 비율과 상의 실루엣", "어깨선과 팔 보호대", "귀와 화살통의 깊이", "머리카락과 신발의 실루엣"],
+  2: ["얼굴 비율과 어깨 장비", "흉갑의 깊이와 팔 보호대", "팔 길이와 무기 두께", "등 근육과 허리띠"],
+  3: ["양쪽 날개의 폭과 꼬리 길이", "안장과 목의 비늘", "머리의 각도와 날개막 두께", "꼬리 끝과 뒷발의 비율"],
+  4: ["머리의 볏과 등짐의 비율", "안장 가방과 가슴 가죽끈", "꼬리의 곡선과 다리 길이", "담요와 안장의 고정 위치"],
+  5: ["비니와 상의의 비율", "상의의 볼륨과 주름", "바지 길이와 운동화 높이", "등판과 바지 실루엣"],
+  6: ["코뿔소의 뿔과 가슴 장비", "어깨 주름과 갑옷의 두께", "등의 곡선과 팔 보호대", "허리 보호대와 다리의 비율"],
 };
 
-const ORC_BASE_IMAGE = "/images/orc/orc_2D_front.png";
-const ORC_MODULE_SCAN_IMAGE = "/images/orc/orc_create01.png";
-const ORC_MODULE_RESULT_IMAGE = "/images/orc/orc_module.png";
-const MODULE_SCAN_DURATION_MS = 2800;
+function turnaroundViews(studioId: StudioId, index: number): TurnaroundView[] {
+  const images = studioViews(studioId, index);
+  const labels = studioViewLabels(studioId);
+  return VIEW_IDS.map((id, i) => ({
+    id, label: labels[i], img: images[i],
+    prompt: `${studioCharacter(studioId).name} ${labels[i]} 뷰를 3D 모델링용으로 정리해줘. ${VIEW_FOCUS[studioId][i]}에 집중하고 다른 각도와 비율을 맞춰줘.`,
+  }));
+}
 
-const TURNAROUND_VIEWS: TurnaroundView[] = [
-  {
-    id: "front",
-    label: "정면",
-    angle: "Front",
-    img: "/images/orc/orc_2D_front.png",
-    focus: "얼굴 비율, 장비 위치, 전체 실루엣",
-    prompt: "정면 기준 오크 전사의 얼굴 비율, 어깨 장비, 흉갑과 허리 장식, 손 형태, 발 비율을 3D 모델링용으로 명확하게 정리",
-  },
-  {
-    id: "angle",
-    label: "45도",
-    angle: "3/4 View",
-    img: "/images/orc/orc_2D_45.png",
-    focus: "어깨 장비와 흉갑 깊이감",
-    prompt: "오크 전사의 상체 볼륨과 장비의 깊이감이 보이는 45도 시점, 어깨 장식, 팔 보호대, 몸통 두께를 정면과 일관되게 정리",
-  },
-  {
-    id: "side",
-    label: "측면",
-    angle: "Side",
-    img: "/images/orc/orc_2D_side.png",
-    focus: "복부, 팔 길이, 무기 두께",
-    prompt: "측면에서 본 오크의 복부 돌출감, 팔 길이, 어깨와 등 장비의 두께, 무기와 손의 위치 관계를 모델링 기준으로 정리",
-  },
-  {
-    id: "back",
-    label: "후면",
-    angle: "Back",
-    img: "/images/orc/orc_2D_back.png",
-    focus: "등 장비, 허리띠, 후면 실루엣",
-    prompt: "후면의 등 근육, 어깨 장비 후면, 허리띠와 하의 주름, 팔과 다리의 후면 실루엣을 정면/측면과 일관되게 정리",
-  },
-];
+// Coordinates are percentages of the fitted image, not the enclosing card.
+type Area = [left: number, top: number, width: number, height: number];
+type Check = [subject: string, target: Exclude<ViewId, "front">, baseArea: Area, targetArea: Area];
+const VIEW_CHECKS: Record<StudioId, [Check, Check, Check, Check]> = {
+  1: [
+    ["팔 보호대", "side", [30,32,11,17], [45,33,10,16]],
+    ["허리띠", "back", [41,36,18,7], [41,36,18,7]],
+    ["신발", "angle", [39,76,22,22], [39,76,22,22]],
+    ["상의", "angle", [42,18,16,17], [40,18,18,17]],
+  ],
+  2: [
+    ["어깨 갑옷", "side", [19,22,62,23], [38,20,34,25]],
+    ["허리 장식", "back", [37,51,27,18], [35,45,30,19]],
+    ["오른팔", "angle", [67,37,19,38], [65,38,20,34]],
+    ["금속 갑옷", "angle", [30,20,42,30], [29,20,44,31]],
+  ],
+  3: [
+    ["가슴 끈", "side", [42,32,16,20], [22,36,22,21]],
+    ["뒷발", "back", [35,55,30,25], [35,55,30,25]],
+    ["꼬리", "angle", [44,62,12,32], [51,60,36,34]],
+    ["날개막", "angle", [14,28,21,22], [66,26,20,22]],
+  ],
+  4: [
+    ["머리와 볏", "side", [41,3,18,26], [2,3,33,30]],
+    ["등짐", "back", [38,10,24,24], [36,12,28,27]],
+    ["앞다리", "angle", [34,48,32,21], [30,46,23,21]],
+    ["가슴 가죽끈", "angle", [37,32,26,19], [28,32,18,20]],
+  ],
+  5: [
+    ["비니", "side", [44,2,12,8], [44,2,12,8]],
+    ["상의 밑단", "back", [40,32,20,10], [40,32,20,10]],
+    ["바지", "angle", [39,43,22,21], [38,43,22,21]],
+    ["운동화", "angle", [37,87,26,11], [36,87,25,11]],
+  ],
+  6: [
+    ["코뿔소의 뿔", "side", [44,5,12,18], [30,4,16,16]],
+    ["허리띠", "back", [32,47,36,8], [32,47,36,8]],
+    ["팔 보호대", "angle", [14,40,17,17], [55,41,17,18]],
+    ["가슴 장비", "angle", [37,26,26,18], [31,26,21,18]],
+  ],
+};
 
-const CONSISTENCY_ISSUES: ConsistencyIssue[] = [
-  {
-    id: "shoulder-scale",
-    title: "어깨 갑옷 크기 차이",
-    detail: "정면보다 측면의 어깨 갑옷이 작게 표현되어 있습니다.",
-    severity: "high",
-    baseView: "front",
-    targetView: "side",
-    correctionPrompt: "측면 어깨 갑옷의 크기와 돌출 정도를 정면 뷰와 동일하게 맞춰줘.",
-    areas: {
-      front: { left: "19%", top: "22%", width: "62%", height: "23%" },
-      side: { left: "38%", top: "20%", width: "34%", height: "25%" },
-    },
-  },
-  {
-    id: "belt-position",
-    title: "허리 장식 위치 차이",
-    detail: "후면의 허리 장식이 정면 기준보다 위쪽에 배치되어 있습니다.",
-    severity: "medium",
-    baseView: "front",
-    targetView: "back",
-    correctionPrompt: "후면 허리 장식의 높이와 중심 위치를 정면 뷰 기준으로 내려서 맞춰줘.",
-    areas: {
-      front: { left: "37%", top: "51%", width: "27%", height: "18%" },
-      back: { left: "35%", top: "45%", width: "30%", height: "19%" },
-    },
-  },
-  {
-    id: "arm-length",
-    title: "팔 길이 불일치",
-    detail: "45도 뷰의 오른팔이 정면과 비교해 짧게 보입니다.",
-    severity: "medium",
-    baseView: "front",
-    targetView: "angle",
-    correctionPrompt: "45도 뷰 오른팔의 길이와 손 위치를 정면 뷰 비율에 맞춰 자연스럽게 보정해줘.",
-    areas: {
-      front: { left: "67%", top: "37%", width: "19%", height: "38%" },
-      angle: { left: "65%", top: "38%", width: "20%", height: "34%" },
-    },
-  },
-  {
-    id: "armor-color",
-    title: "갑옷 색감 차이",
-    detail: "45도 뷰의 금속 갑옷이 다른 뷰보다 밝게 표현되어 있습니다.",
-    severity: "medium",
-    baseView: "front",
-    targetView: "angle",
-    correctionPrompt: "45도 뷰 갑옷의 명도와 금속 색감을 정면 뷰와 동일하게 조정해줘.",
-    areas: {
-      front: { left: "30%", top: "20%", width: "42%", height: "30%" },
-      angle: { left: "29%", top: "20%", width: "44%", height: "31%" },
-    },
-  },
-];
-
-const DEFAULT_MODULAR_PARTS: ModularPart[] = [
-  {
-    id: "shoulder",
-    label: "\uc5b4\uae68 \uac11\uc637",
-    keyword: "\uc2a4\ud30c\uc774\ud06c \uc5b4\uae68 \uc7a5\ube44",
-    setName: "orc_default",
-    image: "/images/orc/orc_default_item04.png",
-    generatedImage: "/images/orc/orc_01_item05.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "52%", top: "25%" },
-    area: { left: "52%", top: "27%", width: "24%", height: "18%" },
-  },
-  {
-    id: "arm-guard",
-    label: "\ud314 \ubcf4\ud638\ub300",
-    keyword: "\ud314 \ubcf4\ud638\ub300 \ubc34\ub4dc",
-    setName: "orc_default",
-    image: "/images/orc/orc_default_item01.png",
-    generatedImage: "/images/orc/orc_01_item02.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "64%", top: "46%" },
-    area: { left: "67%", top: "52%", width: "22%", height: "28%" },
-  },
-  {
-    id: "leg-guard",
-    label: "\ub2e4\ub9ac \ubcf4\ud638\ub300",
-    keyword: "\ub2e4\ub9ac \uac00\uc8fd \ubcf4\ud638\ub300",
-    setName: "orc_default",
-    image: "/images/orc/orc_default_item02.png",
-    generatedImage: "/images/orc/orc_01_item03.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "55%", top: "77%" },
-    area: { left: "55%", top: "78%", width: "20%", height: "25%" },
-  },
-  {
-    id: "belt",
-    label: "\ubca8\ud2b8 \uc7a5\uc2dd",
-    keyword: "\ud5c8\ub9ac \ubca8\ud2b8 \uc7a5\uc2dd",
-    setName: "orc_default",
-    image: "/images/orc/orc_default_item05.png",
-    generatedImage: "/images/orc/orc_01_item04.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "50%", top: "57%" },
-    area: { left: "50%", top: "58%", width: "24%", height: "18%" },
-  },
-  {
-    id: "weapon",
-    label: "\ubb34\uae30",
-    keyword: "\ub098\ubb34 \ubabd\ub465\uc774",
-    setName: "orc_default",
-    image: "/images/orc/orc_default_item03.png",
-    generatedImage: "/images/orc/orc_01_item01.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "22%", top: "41%" },
-    area: { left: "22%", top: "37%", width: "15%", height: "55%" },
-  },
-];
+function consistencyIssues(id: StudioId, views: TurnaroundView[]): ConsistencyIssue[] {
+  const area = ([left, top, width, height]: Area) => ({
+    left: left + "%", top: top + "%", width: width + "%", height: height + "%",
+  });
+  const checks = [
+    ["shoulder-scale", "크기", "작게"],
+    ["belt-position", "위치", "높게"],
+    ["arm-length", "길이", "짧게"],
+    ["armor-color", "명도", "밝게"],
+  ];
+  return VIEW_CHECKS[id].map(([subject, targetView, base, target], index) => {
+    const [key, property, difference] = checks[index];
+    const label = views[VIEW_IDS.indexOf(targetView)].label;
+    return {
+      id: key,
+      title: `${subject} ${property} 차이`,
+      detail: `${views[0].label} 기준보다 ${label}에서 ${difference} 보입니다.`,
+      severity: index === 0 ? "high" : "medium",
+      baseView: "front", targetView,
+      correctionPrompt: `${label} 뷰의 ${subject} ${property}를 ${views[0].label} 뷰와 동일하게 맞춰줘.`,
+      areas: { front: area(base), [targetView]: area(target) },
+    };
+  });
+}
 
 const MODULE_SET_ACCENTS = ["#A3E635", "#C084FC", "#60A5FA", "#F97316", "#2DD4BF"];
 const MODULE_SET_ASSET_PREFIXES = ["orc_01", "orc_02", "orc_03", "orc_04"];
@@ -265,198 +180,96 @@ const MODULE_SET_ITEM_BY_PART_ID: Record<string, string> = {
   belt: "04",
   "arm-guard": "05",
 };
-const MODULE_SET_TAG_SUGGESTIONS = [
-  "\ud574\uace8 \uc804\uc0ac \uc138\ud2b8",
-  "\uc911\uac11 \uc804\ud22c \uc138\ud2b8",
-  "\uc2b5\uaca9 \uc804\ud22c \uc138\ud2b8",
-  "\ubd80\uc871 \uc815\ucc30 \uc138\ud2b8",
-  "\uac70\uce5c \uc2a4\ud30c\uc774\ud06c \uc138\ud2b8",
-];
 
-const DEFAULT_MODULE_SET: ModuleSet = {
-  id: "set-01",
-  title: "Set 01",
-  tag: MODULE_SET_TAG_SUGGESTIONS[0],
-  accent: MODULE_SET_ACCENTS[0],
-  assetPrefix: MODULE_SET_ASSET_PREFIXES[0],
-};
-
-const DEFAULT_MODULE_DRAFTS = DEFAULT_MODULAR_PARTS.reduce(
-  (acc, part) => ({ ...acc, [part.id]: { label: part.label, keyword: part.keyword, setName: part.setName } }),
-  {} as Record<string, ModuleDraft>,
-);
-
-const DEFAULT_MODULE_NAME_INPUTS = DEFAULT_MODULAR_PARTS.reduce(
-  (acc, part) => ({ ...acc, [part.id]: part.label }),
-  {} as Record<string, string>,
-);
-
-
-const ADDITIONAL_MODULE_SUGGESTIONS: Omit<ModularPart, "id">[] = [
-  {
-    label: "\uc624\ub978\ud314 \ubcf4\ud638\ub300",
-    keyword: "\uc624\ub978\ud314 \uae08\uc18d \ubc34\ub4dc \ubcf4\ud638\ub300",
-    setName: "orc_custom",
-    image: "/images/orc/orc_default_item01.png",
-    generatedImage: "/images/orc/orc_01_item02.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "76%", top: "52%" },
-    area: { left: "76%", top: "55%", width: "19%", height: "34%" },
-  },
-  {
-    label: "\ud5c8\ub9ac \ud574\uace8 \uc7a5\uc2dd",
-    keyword: "\ud5c8\ub9ac\ub760 \uce21\uba74 \ud574\uace8 \uc7a5\uc2dd",
-    setName: "orc_custom",
-    image: "/images/orc/orc_default_item05.png",
-    generatedImage: "/images/orc/orc_01_item04.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "45%", top: "60%" },
-    area: { left: "44%", top: "61%", width: "12%", height: "16%" },
-  },
-  {
-    label: "\ubaa9\uac78\uc774 \uc7a5\uc2dd",
-    keyword: "\uac00\uc2b4 \uc911\uc559 \ubaa9\uac78\uc774 \uae08\uc18d \uc7a5\uc2dd",
-    setName: "orc_custom",
-    image: "/images/orc/orc_default_item05.png",
-    generatedImage: "/images/orc/orc_01_item04.png",
-    color: "var(--color-brand-primary)",
-    point: { left: "50%", top: "45%" },
-    area: { left: "50%", top: "45%", width: "18%", height: "18%" },
-  },
-];
-
-
-const clampPercent = (value: number, min = 2, max = 98) => Math.max(min, Math.min(max, value));
-
-const percentNumber = (value: string, fallback = 0) => {
-  const parsed = Number.parseFloat(value.replace("%", ""));
-  return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const buildAreaFromPath = (points: LassoPoint[]): ModularPart["area"] => {
-  if (points.length === 0) {
-    return { left: "50%", top: "50%", width: "8%", height: "8%" };
-  }
-
-  const leftValues = points.map((point) => point.left);
-  const topValues = points.map((point) => point.top);
-  const minLeft = Math.min(...leftValues);
-  const maxLeft = Math.max(...leftValues);
-  const minTop = Math.min(...topValues);
-  const maxTop = Math.max(...topValues);
-  const width = Math.max(6, maxLeft - minLeft);
-  const height = Math.max(6, maxTop - minTop);
-
+function makeModuleSet(studioId: StudioId, index: number, tag = "", sourceIndex = 0): ModuleSet {
+  const sets = studioCharacter(studioId).sets;
+  const number = String(index + 1).padStart(2, "0");
+  const suggested = sets.indexOf(tag);
+  const variant = suggested >= 0 ? suggested : (index + (studioId === 2 ? 0 : sourceIndex)) % sets.length;
   return {
-    left: `${clampPercent(minLeft + width / 2).toFixed(1)}%`,
-    top: `${clampPercent(minTop + height / 2).toFixed(1)}%`,
-    width: `${Math.min(90, width).toFixed(1)}%`,
-    height: `${Math.min(90, height).toFixed(1)}%`,
+    id: `set-${number}`, title: `Set ${number}`,
+    tag: tag || sets[variant], variant,
+    accent: MODULE_SET_ACCENTS[index % MODULE_SET_ACCENTS.length],
   };
-};
-
-const cropImageStyle = (area: ModularPart["area"]): React.CSSProperties => {
-  const left = percentNumber(area.left, 50);
-  const top = percentNumber(area.top, 50);
-  const width = Math.max(4, percentNumber(area.width, 20));
-  const height = Math.max(4, percentNumber(area.height, 20));
-  return {
-    position: "absolute",
-    width: `${10000 / width}%`,
-    height: `${10000 / height}%`,
-    left: `${-((left - width / 2) / width) * 100}%`,
-    top: `${-((top - height / 2) / height) * 100}%`,
-    maxWidth: "none",
-    objectFit: "fill",
-  };
-};
+}
 
 export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
+  const mobile = useMobileMode();
+  const [flow] = useState(() => readFlow());
+  const selectedGridImage = typeof flow.selectedGridImage === "number" && Number.isInteger(flow.selectedGridImage) && flow.selectedGridImage >= 0 ? flow.selectedGridImage : 0;
+  const [studioId] = useState(readStudioId);
+  const character = studioCharacter(studioId);
+  const source = studioSource(studioId, selectedGridImage);
+  const views = useMemo(() => turnaroundViews(studioId, selectedGridImage), [studioId, selectedGridImage]);
+  const issues = useMemo(() => consistencyIssues(studioId, views), [studioId, views]);
+  const scanParts = useMemo(() => getStudioParts(studioId, selectedGridImage).filter(part => part.kind === "scan"), [studioId, selectedGridImage]);
   const [initialModuleSession] = useState(() => {
-    if (typeof window === "undefined") return null;
-
     const storedSession = parseTurnaroundModuleSession(
-      window.sessionStorage.getItem(TURNAROUND_MODULE_SESSION_KEY),
+      workflowStorage().getItem(TURNAROUND_MODULE_SESSION_KEY), studioId, selectedGridImage,
     );
     if (storedSession) return storedSession;
-
-    const returnTab = window.sessionStorage.getItem("neopoly:return-to-turnaround-tab");
-    if (returnTab !== "modular") return null;
-
-    return createFallbackConfirmedModuleSession(
-      DEFAULT_MODULAR_PARTS,
-      [DEFAULT_MODULE_SET],
-      DEFAULT_MODULE_DRAFTS,
-      DEFAULT_MODULE_NAME_INPUTS,
-      MODULE_SET_TAG_SUGGESTIONS[1],
-    );
+    if (workflowStorage().getItem("neopoly:return-to-turnaround-tab") !== "modular") return null;
+    return createFallbackConfirmedModuleSession(scanParts,
+      [makeModuleSet(studioId, 0, "", selectedGridImage)], {}, {}, "", studioId, selectedGridImage);
   });
+  const [savedViews] = useState(() => restoreTurnaround(initialModuleSession?.turnaround, selectedGridImage, studioId) ??
+    restoreTurnaround(readJSON(TURNAROUND_DRAFT_KEY, null, workflowStorage()), selectedGridImage, studioId));
   const [expertTab, setExpertTab] = useState<"turnaround" | "modular">(() => {
     if (typeof window === "undefined") return "turnaround";
 
-    const returnTab = window.sessionStorage.getItem("neopoly:return-to-turnaround-tab");
-    const rawFlowState = window.sessionStorage.getItem("neopoly:turnaround-flow");
-    window.sessionStorage.removeItem("neopoly:return-to-turnaround-tab");
+    const returnTab = workflowStorage().getItem("neopoly:return-to-turnaround-tab");
+    const rawFlowState = workflowStorage().getItem("neopoly:turnaround-flow");
     return getInitialTurnaroundTab(returnTab, rawFlowState);
   });
+  useEffect(() => { workflowStorage().removeItem("neopoly:return-to-turnaround-tab"); }, []);
   const [isModularAccessible, setIsModularAccessible] = useState(
-    () => expertTab === "modular" || Boolean(initialModuleSession),
+    () => expertTab === "modular" || !!initialModuleSession?.isModuleScanComplete,
   );
-  const [selectedViewId, setSelectedViewId] = useState<ViewId>("front");
+  const [selectedViewId, setSelectedViewId] = useState<ViewId>(savedViews?.selectedViewId ?? "front");
   const [viewPrompts, setViewPrompts] = useState<Record<ViewId, string>>(() =>
-    TURNAROUND_VIEWS.reduce(
+    savedViews?.viewPrompts ?? views.reduce(
       (acc, view) => ({ ...acc, [view.id]: view.prompt }),
       {} as Record<ViewId, string>,
     ),
   );
-  const [lockedViews, setLockedViews] = useState<Set<ViewId>>(new Set(["front"]));
+  const [lockedViews, setLockedViews] = useState<Set<ViewId>>(() => new Set(savedViews?.locked ?? (mobile ? [] : ["front"])));
   const [regeneratingViews, setRegeneratingViews] = useState<Set<ViewId>>(new Set());
   const [editingViewId, setEditingViewId] = useState<ViewId | null>(null);
   const [viewEditDraft, setViewEditDraft] = useState("");
   const [viewEditSelection, setViewEditSelection] = useState<LassoPoint[]>([]);
   const [isViewAreaSelectionEnabled, setIsViewAreaSelectionEnabled] = useState(false);
   const [isDrawingViewArea, setIsDrawingViewArea] = useState(false);
-  const [viewVersions, setViewVersions] = useState<Record<ViewId, number>>({
+  const [viewVersions, setViewVersions] = useState<Record<ViewId, number>>(savedViews?.viewVersions ?? {
     front: 0,
     angle: 0,
     side: 0,
     back: 0,
   });
-  const [viewHistories, setViewHistories] = useState<Partial<Record<ViewId, TurnaroundViewVersion[]>>>({});
+  const [viewHistories, setViewHistories] = useState<Partial<Record<ViewId, TurnaroundViewVersion[]>>>(savedViews?.viewHistories ?? {});
   const viewEditCanvasRef = useRef<HTMLDivElement>(null);
+  const viewPointer = useRef<number | null>(null);
   const [selectedConsistencyIssueId, setSelectedConsistencyIssueId] = useState<string | null>(null);
-  const [ignoredConsistencyIssues, setIgnoredConsistencyIssues] = useState<Set<string>>(new Set());
-  const [resolvedConsistencyIssues, setResolvedConsistencyIssues] = useState<Set<string>>(new Set());
+  const [ignoredConsistencyIssues, setIgnoredConsistencyIssues] = useState(() => new Set<string>(savedViews?.ignored));
+  const [resolvedConsistencyIssues, setResolvedConsistencyIssues] = useState(() => new Set<string>(savedViews?.resolved));
   const [correctingConsistencyIssueId, setCorrectingConsistencyIssueId] = useState<string | null>(null);
   const [previewViewId, setPreviewViewId] = useState<ViewId>("front");
   const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
   const [moduleImagePreview, setModuleImagePreview] = useState<{
     src: string;
     title: string;
-    cropArea?: ModularPart["area"];
+    part?: Part;
+    angles?: string[];
   } | null>(null);
-  const modulePreviewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isGeneratingModular, setIsGeneratingModular] = useState(false);
-  const [isScanningModules, setIsScanningModules] = useState(false);
   const [isModuleScanComplete, setIsModuleScanComplete] = useState(
     initialModuleSession?.isModuleScanComplete ?? false,
   );
-  const [isBuildingModuleSet, setIsBuildingModuleSet] = useState(false);
-  const [isAddingModuleScan, setIsAddingModuleScan] = useState(false);
-  const [areaSelectionMode, setAreaSelectionMode] = useState<"new" | "edit" | null>(null);
-  const [areaStart, setAreaStart] = useState<{ left: number; top: number } | null>(null);
-  const [draftArea, setDraftArea] = useState<ModularPart["area"] | null>(null);
-  const [draftPath, setDraftPath] = useState<LassoPoint[]>([]);
-  const [moduleParts, setModuleParts] = useState<ModularPart[]>(() => {
-    const restored = initialModuleSession?.moduleParts as ModularPart[] | undefined;
-    return restored?.length ? restored : DEFAULT_MODULAR_PARTS;
+  const [moduleParts, setModuleParts] = useState<Part[]>(() => {
+    const restored = initialModuleSession?.moduleParts;
+    return restored?.length && restored.every(validPart) ? restored : scanParts;
   });
   const [selectedPart, setSelectedPart] = useState<string>(
     getInitialModuleSelection(initialModuleSession?.selectedPart),
-  );
-  const [generatedModules, setGeneratedModules] = useState<string[]>(
-    initialModuleSession?.generatedModules ?? [],
   );
   const [isModuleListConfirmed, setIsModuleListConfirmed] = useState(
     initialModuleSession?.isModuleListConfirmed ?? false,
@@ -473,19 +286,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   });
   const [newSetTag, setNewSetTag] = useState(() => {
     const saved = initialModuleSession?.newSetTag ?? "";
-    return MODULE_SET_TAG_SUGGESTIONS.includes(saved) ? "" : saved;
+    return character.sets.includes(saved) ? "" : saved;
   });
-  const [moduleDrafts, setModuleDrafts] = useState<Record<string, ModuleDraft>>(() => ({
-    ...DEFAULT_MODULE_DRAFTS,
-    ...(initialModuleSession?.moduleDrafts as Record<string, ModuleDraft> | undefined),
-  }));
-  const [moduleNameInputs, setModuleNameInputs] = useState<Record<string, string>>(() => ({
-    ...DEFAULT_MODULE_NAME_INPUTS,
-    ...initialModuleSession?.moduleNameInputs,
-  }));
-
-  const selectedView = TURNAROUND_VIEWS.find((view) => view.id === selectedViewId) ?? TURNAROUND_VIEWS[0];
-  const editingView = TURNAROUND_VIEWS.find((view) => view.id === editingViewId) ?? null;
+  const availableStyles = character.sets.filter((_, i) =>
+    studioId === 2 || !moduleSets.some(set => set.variant === i));
+  const duplicateStyle = character.sets.includes(newSetTag.trim()) && !availableStyles.includes(newSetTag.trim());
+  const selectedView = views.find((view) => view.id === selectedViewId) ?? views[0];
+  const editingView = views.find((view) => view.id === editingViewId) ?? null;
   const editingViewHistory: TurnaroundViewVersion[] = editingViewId
     ? [
         { id: 0, prompt: "", selection: [] },
@@ -495,7 +302,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const activeEditingViewVersion = editingViewId ? viewVersions[editingViewId] : 0;
   const hasViewEditSelection = viewEditSelection.length >= 3;
   const visibleConsistencyIssues = filterActiveConsistencyIssues(
-    CONSISTENCY_ISSUES,
+    issues,
     ignoredConsistencyIssues,
     resolvedConsistencyIssues,
   );
@@ -505,121 +312,68 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const unresolvedConsistencyIssues = visibleConsistencyIssues.filter((issue) => !resolvedConsistencyIssues.has(issue.id));
   const consistencyScore = Math.min(98, 86 + resolvedConsistencyIssues.size * 3 + ignoredConsistencyIssues.size);
   const previewView =
-    TURNAROUND_VIEWS.find((view) => view.id === previewViewId) ?? TURNAROUND_VIEWS[0];
-  const selectedPartData = moduleParts.find((part) => part.id === selectedPart) ?? moduleParts[0] ?? DEFAULT_MODULAR_PARTS[0];
-  const selectedModuleDraft = moduleDrafts[selectedPart] ?? {
-    label: selectedPartData.label,
-    keyword: selectedPartData.keyword,
-    setName: selectedPartData.setName,
-  };
-  const isAreaSelectMode = areaSelectionMode !== null;
-  const [workflowSelection] = useState(() => {
-    if (typeof window === "undefined") {
-      return {
-        isTurnaroundSelected: expertTab === "turnaround",
-        isModularSelected: expertTab === "modular",
-      };
-    }
-
-    const rawFlowState = window.sessionStorage.getItem("neopoly:turnaround-flow");
-    if (!rawFlowState) {
-      return {
-        isTurnaroundSelected: expertTab === "turnaround",
-        isModularSelected: expertTab === "modular",
-      };
-    }
-
-    try {
-      const parsed = JSON.parse(rawFlowState) as {
-        startTab?: "turnaround" | "modular";
-        isTurnaroundSelected?: boolean;
-        isModularSelected?: boolean;
-      };
-      return {
-        isTurnaroundSelected:
-          parsed.isTurnaroundSelected ??
-          parsed.startTab !== "modular",
-        isModularSelected: Boolean(parsed.isModularSelected),
-      };
-    } catch {
-      return {
-        isTurnaroundSelected: expertTab === "turnaround",
-        isModularSelected: expertTab === "modular",
-      };
-    }
-  });
-  const shouldProceedToModular = workflowSelection.isModularSelected;
+    views.find((view) => view.id === previewViewId) ?? views[0];
+  const shouldProceedToModular = !!flow.isModularSelected || expertTab === "modular";
   const turnaroundHeaderTabState = getTurnaroundHeaderTabState(
-    shouldProceedToModular,
-    isModularAccessible,
-    expertTab,
+    mobile || shouldProceedToModular, isModularAccessible, expertTab,
   );
   const turnaroundHeaderPresentation = getTurnaroundHeaderPresentation(
-    workflowSelection.isTurnaroundSelected,
-    workflowSelection.isModularSelected,
-    expertTab,
+    mobile || (flow.isTurnaroundSelected ?? expertTab === "turnaround"),
+    mobile || shouldProceedToModular, expertTab,
   );
 
-  const confirmedModuleParts = moduleParts.filter((part) => generatedModules.includes(part.id));
-  const moduleSetParts = confirmedModuleParts.length > 0 ? confirmedModuleParts : moduleParts;
-  const isModularScanActive = isScanningModules || isBuildingModuleSet || isAddingModuleScan;
-
   useEffect(() => {
-    workspaceRef.current?.scrollTo({ top: 0 });
-  }, [expertTab, isModuleListConfirmed]);
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    const showSave = mobile && expertTab === "modular" && isModuleListConfirmed;
+    workspace.scrollTo({ top: showSave ? workspace.scrollHeight : 0 });
+  }, [expertTab, isModuleListConfirmed, mobile]);
 
+  const turnaround = useMemo<TurnaroundDraft>(() => ({
+    studioId, selectedGridImage, selectedViewId, viewVersions, viewPrompts, viewHistories,
+    ignored: [...ignoredConsistencyIssues], resolved: [...resolvedConsistencyIssues], locked: [...lockedViews],
+  }), [studioId, selectedGridImage, selectedViewId, viewVersions, viewPrompts, viewHistories, ignoredConsistencyIssues, resolvedConsistencyIssues, lockedViews]);
+  const moduleSession = useMemo<TurnaroundModuleSession>(() => ({
+    studioId, selectedGridImage, turnaround, isModuleScanComplete, isModuleListConfirmed,
+    moduleParts, generatedModules: isModuleListConfirmed ? moduleParts.map(part => part.id) : [],
+    moduleSets, selectedPart, moduleDrafts: {}, moduleNameInputs: {}, newSetTag,
+  }), [studioId, selectedGridImage, turnaround, isModuleScanComplete, isModuleListConfirmed, moduleParts, moduleSets, selectedPart, newSetTag]);
+  const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+  const [storageFailed, setStorageFailed] = useState(false);
   useEffect(() => {
-    if (!moduleImagePreview) return;
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setModuleImagePreview(null);
-        modulePreviewTriggerRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [moduleImagePreview]);
-
+    const ok = writeJSON(TURNAROUND_MODULE_SESSION_KEY, moduleSession, workflowStorage());
+    setStorageFailed(!ok);
+    setSaveState("idle");
+  }, [moduleSession]);
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    writeJSON(TURNAROUND_DRAFT_KEY, turnaround, workflowStorage());
+  }, [turnaround]);
 
-    window.sessionStorage.setItem(
-      TURNAROUND_MODULE_SESSION_KEY,
-      JSON.stringify({
-        isModuleScanComplete,
-        isModuleListConfirmed,
-        moduleParts,
-        generatedModules,
-        moduleSets,
-        selectedPart,
-        moduleDrafts,
-        moduleNameInputs,
-        newSetTag,
-      }),
-    );
-  }, [
-    generatedModules,
-    isModuleListConfirmed,
-    isModuleScanComplete,
-    moduleDrafts,
-    moduleNameInputs,
-    moduleParts,
-    moduleSets,
-    newSetTag,
-    selectedPart,
-  ]);
+  const saveProject = () => {
+    if (regeneratingViews.size || (expertTab === "modular" && !isModuleListConfirmed)) return;
+    const includeParts = isModuleListConfirmed && isModuleScanComplete;
+    const success = saveMobileDraft({
+      studioId, selectedGridImage, stage: includeParts ? "modular" : "turnaround", turnaround,
+      moduleSession: includeParts ? moduleSession : undefined,
+    });
+    setSaveState(success ? "saved" : "error");
+  };
+  const savePanel = <div className="space-y-2">
+    {saveState === "error" && <p role="alert" className="text-[14px] leading-6 text-red-400">저장하지 못했습니다. 기기의 저장 공간을 확인하고 다시 시도해 주세요.</p>}
+    {saveState === "saved" ? <div className="space-y-2">
+      <p role="status" className="text-[14px] leading-6 text-brand-primary">이 브라우저에 프로젝트를 저장했습니다.</p>
+      <button type="button" onClick={() => onNavigate?.("projects")} className="np-primary-action flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-primary px-3 text-[14px] leading-6 text-black">내 프로젝트 보기 <ChevronRight size={16} /></button>
+    </div> : <button type="button" disabled={!!regeneratingViews.size} onClick={saveProject}
+      className="np-primary-action min-h-11 w-full rounded-lg bg-brand-primary px-3 text-[14px] leading-6 text-black">프로젝트에 저장</button>}
+    <p className="text-[12px] leading-[18px] text-text-secondary">3D 모델링은 PC에서 이용할 수 있어요. 저장한 작업은 이 브라우저에서 이어갈 수 있습니다.</p>
+  </div>;
+  const openModules = () => {
+    writeJSON(FLOW_KEY, { ...readFlow(), studioId, selectedGridImage, isModularSelected: true, isTurnaroundSelected: true, startTab: "modular" }, workflowStorage());
+    setIsModularAccessible(true);
+    setExpertTab("modular");
+    setSaveState("idle");
+  };
 
-  useEffect(() => {
-    if (expertTab !== "modular" || isModuleScanComplete) return;
-
-    setIsScanningModules(true);
-    const scanTimer = window.setTimeout(() => {
-      setIsScanningModules(false);
-      setIsModuleScanComplete(true);
-    }, MODULE_SCAN_DURATION_MS);
-
-    return () => window.clearTimeout(scanTimer);
-  }, [expertTab, isModuleScanComplete]);
 
   useEffect(() => {
     if (!isModuleListConfirmed || expertTab !== "modular" || !shouldScrollToNewSetRef.current) return;
@@ -635,11 +389,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
   const handleBackToPreviousStep = () => {
     if (typeof window !== "undefined") {
-      window.sessionStorage.setItem(
+      workflowStorage().setItem(
         "neopoly:return-to-generated-images",
         JSON.stringify({
-          isOrcWorkflow: true,
-          selectedGridImage: 0,
+          studioId,
+          projectId: flow.projectId,
+          isOrcWorkflow: studioId === 2,
+          selectedGridImage,
           isTurnaroundSelected: true,
           isModularSelected: shouldProceedToModular,
         }),
@@ -662,7 +418,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
   const handleRegenerateAll = () => {
     setIsGenerating(true);
-    const unlocked = TURNAROUND_VIEWS.filter((view) => !lockedViews.has(view.id)).map((view) => view.id);
+    const unlocked = views.filter((view) => !lockedViews.has(view.id)).map((view) => view.id);
     setRegeneratingViews(new Set(unlocked));
     window.setTimeout(() => {
       setRegeneratingViews(new Set());
@@ -677,12 +433,14 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     setSelectedViewId(viewId);
     setEditingViewId(viewId);
     setViewEditDraft(prompt ?? activeVersion?.prompt ?? viewPrompts[viewId]);
-    setViewEditSelection([]);
+    setViewEditSelection(activeVersion?.selection ?? []);
     setIsViewAreaSelectionEnabled(false);
     setIsDrawingViewArea(false);
   };
 
   const closeViewModifier = () => {
+    if (editingViewId && regeneratingViews.has(editingViewId)) return;
+    viewPointer.current = null;
     setEditingViewId(null);
     setViewEditDraft("");
     setViewEditSelection([]);
@@ -700,17 +458,18 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleViewEditPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isViewAreaSelectionEnabled) return;
+    if (!isViewAreaSelectionEnabled || !event.isPrimary || event.button !== 0 || viewPointer.current !== null) return;
     const point = getViewEditPoint(event);
     if (!point) return;
     event.preventDefault();
+    viewPointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     setViewEditSelection([point]);
     setIsDrawingViewArea(true);
   };
 
   const handleViewEditPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isViewAreaSelectionEnabled || !isDrawingViewArea) return;
+    if (!isViewAreaSelectionEnabled || !isDrawingViewArea || event.pointerId !== viewPointer.current) return;
     const point = getViewEditPoint(event);
     if (!point) return;
     setViewEditSelection((current) => {
@@ -721,7 +480,9 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleViewEditPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDrawingViewArea) return;
+    if (event.pointerId !== viewPointer.current) return;
+    viewPointer.current = null;
+    if (event.type === "pointercancel") setViewEditSelection([]);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -730,10 +491,12 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const handleSelectViewVersion = (version: TurnaroundViewVersion) => {
-    if (!editingViewId) return;
+    if (!editingViewId || regeneratingViews.has(editingViewId)) return;
+    const prompt = version.id === 0 ? editingView?.prompt ?? "" : version.prompt;
     setViewVersions((current) => ({ ...current, [editingViewId]: version.id }));
-    setViewEditDraft(version.prompt);
-    setViewEditSelection([]);
+    setViewPrompts(current => ({ ...current, [editingViewId]: prompt }));
+    setViewEditDraft(prompt);
+    setViewEditSelection(version.selection);
     setIsViewAreaSelectionEnabled(false);
     setIsDrawingViewArea(false);
   };
@@ -756,7 +519,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
       }));
       setViewVersions((current) => ({ ...current, [viewId]: nextVersionId }));
       setViewPrompts((current) => ({ ...current, [viewId]: nextVersion.prompt }));
-      setViewEditSelection([]);
+      setViewEditSelection(nextVersion.selection);
       setIsViewAreaSelectionEnabled(false);
       setIsDrawingViewArea(false);
       setRegeneratingViews((current) => {
@@ -788,7 +551,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const handleIgnoreConsistencyIssue = (issueId: string) => {
     setIgnoredConsistencyIssues((current) => new Set(current).add(issueId));
     if (selectedConsistencyIssueId === issueId) {
-      const nextIssue = CONSISTENCY_ISSUES.find(
+      const nextIssue = issues.find(
         (issue) => issue.id !== issueId && !ignoredConsistencyIssues.has(issue.id),
       );
       if (nextIssue) {
@@ -834,251 +597,14 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
     });
   };
 
-  const updateModuleNameInput = (partId: string, value: string) => {
-    setModuleNameInputs((current) => ({ ...current, [partId]: value }));
-  };
-
-  const applyModuleNameChange = (partId: string) => {
-    const currentDraft = moduleDrafts[partId];
-    if (!currentDraft) return;
-
-    const nextLabel = (moduleNameInputs[partId] ?? currentDraft.label).trim() || currentDraft.label;
-    setModuleDrafts((current) => ({
-      ...current,
-      [partId]: {
-        ...currentDraft,
-        label: nextLabel,
-      },
-    }));
-  };
-
-  const getCanvasPoint = (event: React.PointerEvent<HTMLElement>, container: HTMLElement | null) => {
-    if (!container) return null;
-
-    const rect = container.getBoundingClientRect();
-    return {
-      left: clampPercent(((event.clientX - rect.left) / rect.width) * 100),
-      top: clampPercent(((event.clientY - rect.top) / rect.height) * 100),
-    };
-  };
-
-  const appendLassoPoint = (point: LassoPoint) => {
-    setDraftPath((current) => {
-      const lastPoint = current[current.length - 1];
-      if (lastPoint && Math.hypot(point.left - lastPoint.left, point.top - lastPoint.top) < 0.75) {
-        return current;
-      }
-
-      const nextPath = [...current, point];
-      setDraftArea(buildAreaFromPath(nextPath));
-      return nextPath;
-    });
-  };
-
-  const startAreaSelection = (mode: "new" | "edit") => {
-    if (isAddingModuleScan || isModuleListConfirmed) return;
-    if (mode === "edit" && !selectedPart) return;
-
-    setAreaSelectionMode(mode);
-    setAreaStart(null);
-    setDraftArea(null);
-    setDraftPath([]);
-  };
-
-  const resetAreaSelection = () => {
-    setAreaSelectionMode(null);
-    setAreaStart(null);
-    setDraftArea(null);
-    setDraftPath([]);
-  };
-
-  const handleCanvasAreaStart = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!areaSelectionMode || isModuleListConfirmed || isAddingModuleScan) return;
-
-    const point = getCanvasPoint(event, event.currentTarget);
-    if (!point) return;
-
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setAreaStart(point);
-    setDraftPath([point]);
-    setDraftArea(buildAreaFromPath([point]));
-  };
-
-  const handleCanvasAreaMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!areaSelectionMode || !areaStart || isAddingModuleScan) return;
-
-    const point = getCanvasPoint(event, event.currentTarget);
-    if (!point) return;
-
-    appendLassoPoint(point);
-  };
-
-  const handleCanvasAreaEnd = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!areaSelectionMode) return;
-
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setAreaStart(null);
-    setDraftPath((current) => {
-      if (current.length > 0) setDraftArea(buildAreaFromPath(current));
-      return current;
-    });
-  };
-
-  const applyAreaToModule = (partId: string, area: ModularPart["area"], path?: LassoPoint[]) => {
-    setModuleParts((current) =>
-      current.map((part) =>
-        part.id === partId
-          ? {
-              ...part,
-              area,
-              point: { left: area.left, top: area.top },
-              cropSource: ORC_MODULE_RESULT_IMAGE,
-              path,
-            }
-          : part,
-      ),
-    );
-  };
-
-  const handleConfirmDrawnArea = () => {
-    if (draftPath.length < 3 || !draftArea || !areaSelectionMode || isAddingModuleScan || isModuleListConfirmed) return;
-
-    const area = draftArea;
-    const path = draftPath;
-    const mode = areaSelectionMode;
-    const targetId = selectedPart;
-    const nextIndex = moduleParts.length + 1;
-    setIsAddingModuleScan(true);
-
-    window.setTimeout(() => {
-      if (mode === "edit") {
-        applyAreaToModule(targetId, area, path);
-        setModuleDrafts((current) => ({
-          ...current,
-          [targetId]: {
-            ...selectedModuleDraft,
-            keyword: "\uc9c1\uc811 \uadf8\ub9b0 \uc601\uc5ed \uae30\uc900 \ubaa8\ub4c8",
-          },
-        }));
-      } else {
-        const newId = `manual-${Date.now()}`;
-        const label = `\uc9c1\uc811 \uc120\ud0dd \ubaa8\ub4c8 ${nextIndex}`;
-        const newPart: ModularPart = {
-          id: newId,
-          label,
-          keyword: "\uc0ac\uc6a9\uc790\uac00 \uadf8\ub9b0 \uc601\uc5ed \uae30\uc900 \ubaa8\ub4c8",
-          setName: "orc_manual",
-          image: "/images/orc/orc_default_item03.png",
-          generatedImage: "/images/orc/orc_01_item01.png",
-          cropSource: ORC_MODULE_RESULT_IMAGE,
-          color: "var(--color-brand-primary)",
-          point: { left: area.left, top: area.top },
-          area,
-          path,
-        };
-        setModuleParts((current) => [...current, newPart]);
-        setModuleDrafts((current) => ({ ...current, [newId]: { label: newPart.label, keyword: newPart.keyword, setName: newPart.setName } }));
-        setModuleNameInputs((current) => ({ ...current, [newId]: label }));
-        setSelectedPart(newId);
-      }
-
-      resetAreaSelection();
-      setIsAddingModuleScan(false);
-    }, 650);
-  };
-
-  const handleRecheckModulePart = () => {
-    if (draftPath.length >= 3 && draftArea && areaSelectionMode) {
-      handleConfirmDrawnArea();
-      return;
-    }
-
-    if (!isModuleScanComplete || isAddingModuleScan || isModuleListConfirmed) return;
-
-    setIsAddingModuleScan(true);
-    window.setTimeout(() => {
-      applyAreaToModule(selectedPart, selectedPartData.area, selectedPartData.path);
-      setModuleDrafts((current) => ({
-        ...current,
-        [selectedPart]: {
-          ...selectedModuleDraft,
-          keyword: "\uc9c1\uc811 \uc120\ud0dd\ud55c \uc601\uc5ed \uae30\uc900 \ubaa8\ub4c8",
-        },
-      }));
-      setIsAddingModuleScan(false);
-    }, 900);
-  };
-
-  const handleConfirmModulePart = (partId: string) => {
-    if (!isModuleScanComplete) return;
-
-    setGeneratedModules((current) => (current.includes(partId) ? current : [...current, partId]));
-  };
-
-  const handleAddModulePart = () => {
-    if (!isModuleScanComplete || isAddingModuleScan || isModuleListConfirmed) return;
-
-    setIsAddingModuleScan(true);
-    const nextIndex = moduleParts.length + 1;
-    const suggestion = ADDITIONAL_MODULE_SUGGESTIONS[(nextIndex - DEFAULT_MODULAR_PARTS.length - 1 + ADDITIONAL_MODULE_SUGGESTIONS.length) % ADDITIONAL_MODULE_SUGGESTIONS.length];
-    const newId = `custom-${Date.now()}`;
-    const newPart: ModularPart = {
-      id: newId,
-      ...suggestion,
-    };
-
-    window.setTimeout(() => {
-      setModuleParts((current) => [...current, newPart]);
-      setModuleDrafts((current) => ({ ...current, [newId]: { label: newPart.label, keyword: newPart.keyword, setName: newPart.setName } }));
-      setModuleNameInputs((current) => ({ ...current, [newId]: newPart.label }));
-      setGeneratedModules((current) => current.filter((id) => id !== newId));
-      setSelectedPart(newId);
-      resetAreaSelection();
-      setIsAddingModuleScan(false);
-    }, 950);
-  };
-
-  const handleRemoveModulePart = (partId: string) => {
-    if (moduleParts.length <= 1) return;
-
-    const nextParts = moduleParts.filter((part) => part.id !== partId);
-    setModuleParts(nextParts);
-    setGeneratedModules((current) => current.filter((id) => id !== partId));
-    setModuleDrafts((current) => {
-      const next = { ...current };
-      delete next[partId];
-      return next;
-    });
-    setModuleNameInputs((current) => {
-      const next = { ...current };
-      delete next[partId];
-      return next;
-    });
-    if (selectedPart === partId) setSelectedPart("");
-    resetAreaSelection();
-  };
-
   const handleConfirmModuleList = () => {
-    if (!isModuleScanComplete || isBuildingModuleSet) return;
-
-    setGeneratedModules(moduleParts.map((part) => part.id));
-    setIsBuildingModuleSet(true);
-    window.setTimeout(() => {
-      setModuleSets((current) =>
-        current.length > 0
-          ? current
-          : [DEFAULT_MODULE_SET],
-      );
-      setIsModuleListConfirmed(true);
-      setIsBaseSetExpanded(true);
-      setIsBuildingModuleSet(false);
-    }, 950);
+    if (!isModuleScanComplete || !moduleParts.length || isModuleListConfirmed) return;
+    setModuleSets(current => current.length ? current : [makeModuleSet(studioId, 0, "", selectedGridImage)]);
+    setIsModuleListConfirmed(true);
+    setIsBaseSetExpanded(true);
   };
 
   const handleBackToModuleList = () => {
-    setIsBuildingModuleSet(false);
     setIsModuleListConfirmed(false);
     setIsSetComposerOpen(false);
   };
@@ -1090,17 +616,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   const handleAddModuleSet = () => {
     if (isAddingModuleSet) return;
 
-    const nextNumber = moduleSets.length + 1;
-    const nextIndex = Math.max(0, nextNumber - 1);
-    const nextTag = newSetTag.trim() || MODULE_SET_TAG_SUGGESTIONS[nextIndex % MODULE_SET_TAG_SUGGESTIONS.length];
-    const nextSet: ModuleSet = {
-      id: `set-${String(nextNumber).padStart(2, "0")}`,
-      title: `Set ${String(nextNumber).padStart(2, "0")}`,
-      tag: nextTag,
-      accent: MODULE_SET_ACCENTS[nextIndex % MODULE_SET_ACCENTS.length],
-      assetPrefix: MODULE_SET_ASSET_PREFIXES[nextIndex % MODULE_SET_ASSET_PREFIXES.length],
-    };
-
+    const tag = newSetTag.trim();
+    if (!availableStyles.length || duplicateStyle) return;
+    const nextSet = makeModuleSet(studioId, moduleSets.length, tag, selectedGridImage);
+    if (studioId !== 2 && !availableStyles.includes(character.sets[nextSet.variant])) {
+      nextSet.variant = character.sets.indexOf(availableStyles[0]);
+      nextSet.tag = tag || character.sets[nextSet.variant];
+    }
     setIsAddingModuleSet(true);
     window.setTimeout(() => {
       shouldScrollToNewSetRef.current = true;
@@ -1112,51 +634,44 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
   };
 
   const openModuleImagePreview = (
-    event: React.MouseEvent<HTMLButtonElement>,
+    _event: React.MouseEvent<HTMLButtonElement>,
     src: string,
     title: string,
-    cropArea?: ModularPart["area"],
+    part?: Part,
   ) => {
-    modulePreviewTriggerRef.current = event.currentTarget;
-    setModuleImagePreview({ src, title, cropArea });
+    setModuleImagePreview({ src, title, part });
   };
 
   const closeModuleImagePreview = () => {
     setModuleImagePreview(null);
-    modulePreviewTriggerRef.current?.focus();
   };
 
 
-  const getModuleSetImage = (set: ModuleSet, part: ModularPart, partIndex: number) => {
-    const matchedItem = MODULE_SET_ITEM_BY_PART_ID[part.id] ?? part.generatedImage.match(/item(\d{2})\.png$/)?.[1] ?? String((partIndex % 5) + 1).padStart(2, "0");
-    return `/images/orc/${set.assetPrefix}_item${matchedItem}.png`;
-  };
-
-  const renderModuleThumbnail = (part: ModularPart, className: string, preferGenerated = false) => {
-    if (part.cropSource) {
-      return (
-        <div className="relative h-full w-full overflow-hidden bg-white">
-          <img src={part.cropSource} alt="" className="absolute" style={cropImageStyle(part.area)} />
-        </div>
-      );
+  const getModuleSetImage = (variant: number, part: Part) => {
+    if (studioId !== 2) return setPartPreview(studioId, selectedGridImage, part, variant);
+    const item = MODULE_SET_ITEM_BY_PART_ID[part.id];
+    if (part.kind === "scan" && item) {
+      const prefix = MODULE_SET_ASSET_PREFIXES[variant % MODULE_SET_ASSET_PREFIXES.length];
+      return { src: `/images/orc/${prefix}_item${item}.png`, mask: undefined, label: part.label };
     }
-
-    return <img src={preferGenerated ? part.generatedImage : part.image} alt="" className={className} />;
+    return setPartPreview(studioId, selectedGridImage, part);
   };
 
-  const handleCompleteModular = () => {
-    if (typeof window !== "undefined") {
-      requestModelGeneration(window.sessionStorage, "modular");
-    }
+  const startModeling = (origin: "turnaround" | "modular") => {
+    if (mobile) return;
+    const storage = workflowStorage();
+    writeJSON(FLOW_KEY, { ...readFlow(), studioId, selectedGridImage }, storage);
+    requestModelGeneration(storage, origin);
     onNavigate?.("modeling_generation");
   };
 
   return (
-    <div className="np-workspace-shell flex h-[calc(100dvh-60px)] bg-[#050505] font-sans text-[#F5F5F5] antialiased lg:h-[calc(100dvh-76px)]">
+    <div className="np-workspace-shell relative flex h-[calc(100dvh-60px)] bg-[#050505] font-sans text-[#F5F5F5] antialiased lg:h-[calc(100dvh-76px)]">
+      {storageFailed && <p role="alert" className="absolute inset-x-2 top-1 z-30 rounded-lg bg-surface-primary p-3 text-[14px] leading-6 text-red-400">작업을 임시 저장하지 못했습니다. 저장 공간을 확인해 주세요.</p>}
       <main
         ref={workspaceRef}
         className={`relative min-w-0 flex-1 overflow-y-auto custom-scrollbar ${
-          expertTab === "modular" && isModuleListConfirmed
+          mobile || (expertTab === "modular" && isModuleListConfirmed)
             ? "flex flex-col"
             : "grid grid-cols-1 grid-rows-[64px_auto_minmax(560px,auto)] lg:grid-rows-[64px_minmax(0,1fr)] lg:overflow-hidden lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_480px] 2xl:grid-cols-[minmax(0,1fr)_550px]"
         }`}
@@ -1175,8 +690,8 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   type="button"
                   role="tab"
                   aria-selected={expertTab === "turnaround"}
-                  onClick={() => setExpertTab("turnaround")}
-                  className={`flex h-9 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-1 text-[13px] font-medium transition sm:px-4 sm:text-[14px] ${
+                  onClick={() => { setExpertTab("turnaround"); setSaveState("idle"); }}
+                  className={`flex h-11 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-1 text-[13px] font-medium transition sm:px-4 sm:text-[14px] ${
                     expertTab === "turnaround"
                       ? "bg-brand-primary text-black"
                       : "text-neutral-400 hover:bg-[#141518] hover:text-white"
@@ -1190,13 +705,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     role="tab"
                     aria-selected={expertTab === "modular"}
                     disabled={turnaroundHeaderTabState.isModularTabDisabled}
-                    onClick={() => setExpertTab("modular")}
+                    onClick={openModules}
                     title={
                       turnaroundHeaderTabState.isModularTabDisabled
                         ? "턴어라운드를 완료하면 이동할 수 있습니다"
                         : "이미지 모듈화로 이동"
                     }
-                    className={`flex h-9 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-1 text-[13px] font-medium transition sm:px-4 sm:text-[14px] ${
+                    className={`flex h-11 min-w-0 items-center justify-center whitespace-nowrap rounded-md px-1 text-[13px] font-medium transition sm:px-4 sm:text-[14px] ${
                       expertTab === "modular"
                         ? "bg-brand-primary text-black"
                         : "text-neutral-400 hover:bg-[#141518] hover:text-white disabled:cursor-not-allowed disabled:text-neutral-700 disabled:hover:bg-transparent"
@@ -1213,11 +728,49 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
           className="col-start-1 row-start-1 shrink-0 !px-3 sm:!px-6 [&>div:first-child]:w-full sm:[&>div:first-child]:w-auto [&>div:last-child]:hidden sm:[&>div:last-child]:flex"
         />
 
-        {expertTab === "turnaround" ? (
+        {mobile && expertTab === "turnaround" ? (
+          <section className="mx-auto flex w-full max-w-[580px] flex-col gap-3 px-4 pb-5 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[16px] font-semibold leading-6">{character.name} · 시안 {selectedGridImage + 1}</h2>
+              <span className="text-[12px] leading-[18px] text-text-secondary">각도별 수정</span>
+            </div>
+            <div className="relative h-[clamp(220px,32dvh,350px)] overflow-hidden rounded-xl bg-white">
+              <img className="h-full w-full object-contain p-2" src={selectedView.img} alt={`${character.name} ${selectedView.label}`} />
+              <button type="button" onClick={event => openModuleImagePreview(event, source, "선택한 원본 시안")} className="absolute left-2 top-2 overflow-hidden rounded-lg border border-border-primary bg-white" aria-label="선택한 원본 시안 크게 보기">
+                <img src={source} alt="" className="h-12 w-16 object-contain" />
+                <span className="block bg-black/80 text-[12px] leading-[18px] text-white">원본</span>
+              </button>
+              <button type="button" onClick={event => openModuleImagePreview(event, selectedView.img, selectedView.label)} className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-lg bg-black/65 text-white" aria-label={selectedView.label + " 크게 보기"}>
+                <Maximize2 size={18} />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-2" role="group" aria-label="각도 선택">
+              {views.map(view => <button type="button" key={view.id} aria-pressed={selectedViewId === view.id}
+                onClick={() => setSelectedViewId(view.id)}
+                className="min-h-11 rounded-lg border border-border-primary bg-surface-primary text-[14px] leading-6 aria-pressed:border-brand-primary aria-pressed:text-brand-primary">{view.label}</button>)}
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[14px] leading-6">{selectedView.label} · {viewVersions[selectedView.id] ? `수정 ${viewVersions[selectedView.id]}` : "원본"}</p>
+              <button type="button" className="flex min-h-11 items-center gap-2 rounded-lg border border-border-primary px-4 text-[14px] leading-6"
+                onClick={() => lockedViews.has(selectedView.id) ? toggleLock(selectedView.id) : openViewModifier(selectedView.id)}>
+                <Pencil size={16} />{selectedView.label} {lockedViews.has(selectedView.id) ? "잠금 해제" : "수정"}
+              </button>
+            </div>
+            {viewVersions[selectedView.id] > 0 && <p className="break-words text-[12px] leading-[18px] text-text-secondary">{viewPrompts[selectedView.id]}</p>}
+            <div className="grid grid-cols-[1fr_1.6fr] gap-2 border-t border-border-soft pt-3">
+              <button type="button" className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-border-primary text-[14px] leading-6" onClick={handleBackToPreviousStep}><ChevronLeft size={16} />시안</button>
+              <button type="button" disabled={!!regeneratingViews.size} onClick={openModules}
+                className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-brand-primary/60 text-[14px] leading-6 text-brand-primary">
+                {isModuleListConfirmed ? "확정 목록 확인" : "모듈화 진행"}<ChevronRight size={16} />
+              </button>
+            </div>
+            {savePanel}
+          </section>
+        ) : expertTab === "turnaround" ? (
           <div className="contents">
             <section className="col-start-1 row-start-2 flex min-w-0 flex-col p-4 lg:overflow-hidden">
               <div className="grid auto-rows-auto grid-cols-1 gap-3 sm:grid-cols-2 lg:min-h-0 lg:flex-1 lg:auto-rows-fr">
-                {TURNAROUND_VIEWS.map((view, index) => {
+                {views.map((view, index) => {
                   const isSelected = selectedViewId === view.id;
                   const isLocked = lockedViews.has(view.id);
                   const isRegeneratingView = regeneratingViews.has(view.id) || isGenerating;
@@ -1233,7 +786,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       tabIndex={0}
                       onClick={() => setSelectedViewId(view.id)}
                       onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
+                        if (event.currentTarget !== event.target || (event.key !== "Enter" && event.key !== " ")) return;
                         event.preventDefault();
                         setSelectedViewId(view.id);
                       }}
@@ -1247,7 +800,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(224,161,46,0.08),transparent_60%)]" />
                       <div className="relative z-10 mb-2 flex items-start justify-between gap-2">
                         <div>
-                          <h2 className="text-[16px] font-medium text-white">{view.label}</h2>
+                          <h2 className="text-[16px] font-semibold leading-6 text-white">{view.label} {viewVersions[view.id] > 0 && <span className="text-[12px] font-normal leading-[18px] text-brand-primary">수정 {viewVersions[view.id]}</span>}</h2>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
@@ -1293,23 +846,27 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       </div>
 
                       <div className="relative z-10 flex aspect-[4/3] w-full flex-none items-center justify-center overflow-hidden rounded-lg bg-white lg:aspect-auto lg:min-h-0 lg:flex-1">
-                        <img
-                          src={`${view.img}?version=${viewVersions[view.id]}`}
-                          alt={`오크 ${view.label}`}
-                          className={`absolute inset-0 h-full w-full object-contain p-2 transition duration-300 ${
-                            isRegeneratingView ? "scale-95 opacity-30 blur-sm" : "opacity-100"
-                          }`}
-                        />
-                        {consistencyArea && (
-                          <div
-                            className={`pointer-events-none absolute rounded-lg border-2 border-dashed transition ${
-                              isSelectedIssueResolved
-                                ? "border-[#4ADE80] bg-[#4ADE80]/12"
-                                : "border-brand-primary bg-brand-primary/14 shadow-[0_0_18px_rgba(224,161,46,0.3)]"
-                            }`}
-                            style={consistencyArea}
-                          />
-                        )}
+                        <div className="np-angle-stage absolute inset-2 flex items-center justify-center">
+                          <div className={`relative ${studioId === 2 ? "np-angle-image" : "np-orc-image"}`}>
+                            <img
+                              src={`${view.img}?version=${viewVersions[view.id]}`}
+                              alt={`${character.name} ${view.label}`}
+                              className={`absolute inset-0 h-full w-full object-contain transition duration-300 ${
+                                isRegeneratingView ? "scale-95 opacity-30 blur-sm" : "opacity-100"
+                              }`}
+                            />
+                            {consistencyArea && (
+                              <div
+                                className={`pointer-events-none absolute rounded-lg border-2 border-dashed transition ${
+                                  isSelectedIssueResolved
+                                    ? "border-[#4ADE80] bg-[#4ADE80]/12"
+                                    : "border-brand-primary bg-brand-primary/14 shadow-[0_0_18px_rgba(224,161,46,0.3)]"
+                                }`}
+                                style={consistencyArea}
+                              />
+                            )}
+                          </div>
+                        </div>
                         {isRegeneratingView && (
                           <div className="absolute inset-0 flex items-center justify-center">
                             <span className="rounded-full border border-brand-primary/30 bg-black/55 px-3 py-1.5 text-[14px] font-medium text-brand-primary backdrop-blur-sm">
@@ -1341,6 +898,12 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
               <div className="min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar">
                 <div className="space-y-3">
+                  <button type="button" className="flex w-full items-center gap-3 rounded-xl border border-border-primary bg-surface-primary p-2 text-left"
+                    onClick={event => openModuleImagePreview(event, source, "선택한 원본 시안")}>
+                    <img className="h-12 w-16 rounded-md bg-white object-contain" src={source} alt="" />
+                    <span className="flex-1 text-[14px] leading-6">{character.name} · 시안 {selectedGridImage + 1}<span className="block text-[12px] leading-[18px] text-text-secondary">원본 크게 보기</span></span>
+                    <Maximize2 size={16} />
+                  </button>
                   <section className="rounded-xl border border-[#1F2329] bg-[#111317] p-3">
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <h3 className="flex items-center gap-2 text-[16px] font-medium text-white">
@@ -1446,7 +1009,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                           </div>
 
                           <div className="mb-3 grid grid-cols-4 gap-1.5">
-                            {TURNAROUND_VIEWS.map((view) => (
+                            {views.map((view) => (
                               <button
                                 key={view.id}
                                 type="button"
@@ -1536,7 +1099,10 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                 </div>
               </div>
 
-              <div className="border-t border-[#1F2329] p-4">
+              <div className="space-y-2 border-t border-[#1F2329] p-4">
+                {saveState === "error" && <p role="alert" className="text-[14px] leading-6 text-red-400">저장하지 못했습니다. 저장 공간을 확인해 주세요.</p>}
+                {saveState === "saved" ? <button type="button" onClick={() => onNavigate?.("projects")} className="min-h-11 w-full text-[14px] leading-6 text-brand-primary">저장 완료 · 내 프로젝트 보기</button> :
+                  <button type="button" disabled={!!regeneratingViews.size} onClick={saveProject} className="min-h-11 w-full rounded-lg border border-border-primary text-[14px] leading-6">프로젝트에 저장</button>}
                 <div className="flex gap-2">
                   <button
                     onClick={handleBackToPreviousStep}
@@ -1547,14 +1113,10 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   <button
                     onClick={() => {
                       if (shouldProceedToModular) {
-                        setIsModularAccessible(true);
-                        setExpertTab("modular");
+                        openModules();
                         return;
                       }
-                      if (typeof window !== "undefined") {
-                        requestModelGeneration(window.sessionStorage, "turnaround");
-                      }
-                      onNavigate?.("modeling_generation");
+                      startModeling("turnaround");
                     }}
                     className="np-primary-action flex w-[68%] items-center justify-center gap-2 rounded-xl bg-brand-primary py-3.5 text-[14px] font-medium text-black transition hover:bg-[#F0B43A]"
                   >
@@ -1565,7 +1127,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               </div>
             </aside>
           </div>
-        ) : isModuleListConfirmed ? (
+        ) : isModuleListConfirmed && !mobile ? (
           <>
             <div className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6 lg:p-8">
               <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -1573,12 +1135,12 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   <h2 id="module-original-heading" className="mb-3 text-[20px] font-semibold leading-[30px] text-white">원본 이미지</h2>
                   <button
                     type="button"
-                    onClick={(event) => openModuleImagePreview(event, ORC_MODULE_SCAN_IMAGE, "원본 이미지")}
+                    onClick={(event) => openModuleImagePreview(event, source, "원본 이미지")}
                     aria-label="원본 이미지 크게 보기"
                     className="group relative flex h-[260px] w-full items-center justify-center overflow-hidden rounded-xl border border-[#1F2329] bg-white p-3 sm:h-[300px] lg:h-[280px]"
                   >
                     <img
-                      src={ORC_MODULE_SCAN_IMAGE}
+                      src={source}
                       alt=""
                       className="h-full w-full object-contain"
                     />
@@ -1592,7 +1154,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   <div className="mb-3 flex min-h-[30px] items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <h2 id="module-base-heading" className="text-[20px] font-semibold leading-[30px] text-white">기본 세트</h2>
-                      <span className="text-[12px] leading-[18px] text-neutral-400">{moduleSetParts.length}개 부품</span>
+                      <span className="text-[12px] leading-[18px] text-neutral-400">{moduleParts.length}개 부품</span>
                     </div>
                     <button
                       type="button"
@@ -1609,29 +1171,26 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     id="module-base-parts"
                     className={`${isBaseSetExpanded ? "grid" : "hidden"} grid-cols-2 gap-3 sm:grid-cols-3 lg:grid`}
                   >
-                    {moduleSetParts.map((part) => (
-                      <figure key={`base-${part.id}`} className="min-w-0 overflow-hidden rounded-xl border border-[#1F2329] bg-[#141518]">
+                    {moduleParts.map((part) => {
+                      const { src, mask } = setPartPreview(studioId, selectedGridImage, part);
+                      return <figure key={`base-${part.id}`} className="min-w-0 overflow-hidden rounded-xl border border-[#1F2329] bg-[#141518]">
                         <button
                           type="button"
-                          onClick={(event) => openModuleImagePreview(
-                            event,
-                            part.cropSource ?? part.image,
-                            `기본 세트 · ${moduleDrafts[part.id]?.label ?? part.label}`,
-                            part.cropSource ? part.area : undefined,
-                          )}
-                          aria-label={`${moduleDrafts[part.id]?.label ?? part.label} 크게 보기`}
+                          onClick={(event) => openModuleImagePreview(event, src, `기본 세트 · ${part.label}`, mask)}
+                          aria-label={`${part.label} 크게 보기`}
                           className="group relative flex h-[110px] w-full items-center justify-center overflow-hidden bg-white p-2 sm:h-[120px] lg:h-[100px]"
                         >
-                          {renderModuleThumbnail(part, "h-full w-full object-contain")}
+                          {mask ? <MaskedPart part={mask} source={src} /> :
+                            <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" />}
                           <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
                             <Maximize2 className="h-4 w-4" />
                           </span>
                         </button>
                         <figcaption className="break-words px-3 py-2 text-[14px] leading-6 text-neutral-200">
-                          {moduleDrafts[part.id]?.label ?? part.label}
+                          {part.label}
                         </figcaption>
-                      </figure>
-                    ))}
+                      </figure>;
+                    })}
                   </div>
                 </section>
               </div>
@@ -1645,13 +1204,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   <button
                     type="button"
                     onClick={() => setIsSetComposerOpen((current) => !current)}
-                    disabled={isAddingModuleSet}
+                    disabled={isAddingModuleSet || availableStyles.length === 0}
                     aria-expanded={isSetComposerOpen}
                     aria-controls="module-set-composer"
                     className="flex min-h-11 items-center gap-1.5 rounded-lg border border-[#2A2E36] bg-[#141518] px-3 text-[14px] leading-6 text-neutral-200 transition hover:border-brand-primary/50 hover:text-white disabled:opacity-50"
                   >
                     {isSetComposerOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                    {isSetComposerOpen ? "닫기" : "세트 추가"}
+                    {isSetComposerOpen ? "닫기" : availableStyles.length ? "세트 추가" : "세트 생성 완료"}
                   </button>
                 </div>
 
@@ -1678,8 +1237,8 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       />
                       <button
                         type="submit"
-                        disabled={isAddingModuleSet}
-                        className="np-primary-action flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-primary px-5 text-[14px] leading-6 text-black transition disabled:cursor-wait disabled:opacity-60"
+                        disabled={isAddingModuleSet || duplicateStyle}
+                        className="np-primary-action flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-primary px-5 text-[14px] leading-6 text-black transition disabled:opacity-60"
                       >
                         {isAddingModuleSet ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
                         {isAddingModuleSet ? "세트 생성 중" : "세트 생성"}
@@ -1687,7 +1246,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="추천 세트">
                       <span className="mr-1 text-[12px] leading-[18px] text-neutral-400">추천 세트</span>
-                      {MODULE_SET_TAG_SUGGESTIONS.map((suggestion) => (
+                      {availableStyles.map((suggestion) => (
                         <button
                           key={suggestion}
                           type="button"
@@ -1705,7 +1264,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       ))}
                     </div>
                     <p role="status" className="mt-2 text-[12px] leading-[18px] text-neutral-400">
-                      {isAddingModuleSet ? "기본 부품을 바탕으로 새 세트를 구성하고 있습니다." : "기본 세트와 같은 부품 순서로 생성됩니다."}
+                      {duplicateStyle ? "이미 생성한 스타일입니다. 다른 스타일을 선택해 주세요." : isAddingModuleSet ? "기본 부품을 바탕으로 새 세트를 구성하고 있습니다." : "기본 세트와 같은 부품 순서로 생성됩니다."}
                     </p>
                   </form>
                 )}
@@ -1722,7 +1281,16 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                         <div className="flex items-center gap-2">
                           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: set.accent }} />
                           <h3 className="text-[16px] font-semibold leading-6 text-white">{set.title}</h3>
-                          <span className="text-[12px] leading-[18px] text-neutral-400">{moduleSetParts.length}개 부품</span>
+                          <span className="text-[12px] leading-[18px] text-neutral-400">{moduleParts.length}개 부품</span>
+                          {studioId !== 2 && (
+                            <button type="button" className="ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-[14px] leading-6 text-brand-primary hover:bg-brand-primary/10"
+                              onClick={() => {
+                                const angles = studioOutfitViews(studioId, set.variant);
+                                setModuleImagePreview({ title: (set.tag.trim() || set.title) + " · 착용 모습", src: angles[1], angles });
+                              }}>
+                              <Eye size={16} aria-hidden="true" />착용 보기
+                            </button>
+                          )}
                         </div>
                         <div className="flex min-w-0 items-center gap-2 sm:w-[300px]">
                           <label htmlFor={`module-tag-${set.id}`} className="shrink-0 text-[12px] leading-[18px] text-neutral-400">스타일</label>
@@ -1735,33 +1303,31 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                        {moduleSetParts.map((part, partIndex) => (
-                          <figure key={`${set.id}-${part.id}`} className="min-w-0 overflow-hidden rounded-lg border border-[#1F2329] bg-[#181A1F]">
+                        {moduleParts.map((part) => {
+                          const { src, mask, label } = getModuleSetImage(set.variant ?? setIndex, part);
+                          return <figure key={`${set.id}-${part.id}`} className="min-w-0 overflow-hidden rounded-lg border border-[#1F2329] bg-[#181A1F]">
                             <button
                               type="button"
                               onClick={(event) => openModuleImagePreview(
                                 event,
-                                getModuleSetImage(set, part, partIndex),
-                                `${set.title} · ${moduleDrafts[part.id]?.label ?? part.label}`,
+                                src,
+                                `${set.title} · ${label}`,
+                                mask,
                               )}
-                              aria-label={`${set.title} ${moduleDrafts[part.id]?.label ?? part.label} 크게 보기`}
+                              aria-label={`${set.title} ${label} 크게 보기`}
                               className="group relative flex h-[112px] w-full items-center justify-center overflow-hidden bg-white p-2 sm:h-[130px] lg:h-[150px] 2xl:h-[170px]"
                             >
-                              <img
-                                src={getModuleSetImage(set, part, partIndex)}
-                                alt=""
-                                loading="lazy"
-                                className="h-full w-full object-contain"
-                              />
+                              {mask ? <MaskedPart part={mask} source={src} /> :
+                                <img src={src} alt="" loading="lazy" className="h-full w-full object-contain" />}
                               <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md bg-black/65 text-white opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100">
                                 <Maximize2 className="h-4 w-4" />
                               </span>
                             </button>
                             <figcaption className="break-words px-3 py-2 text-[14px] leading-6 text-neutral-200">
-                              {moduleDrafts[part.id]?.label ?? part.label}
+                              {label}{mask && <span className="block text-[12px] leading-[18px] text-text-secondary">원본 영역 유지</span>}
                             </figcaption>
-                          </figure>
-                        ))}
+                          </figure>;
+                        })}
                       </div>
                     </section>
                   ))}
@@ -1774,7 +1340,8 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               </section>
             </div>
             <div className="sticky bottom-0 z-20 shrink-0 border-t border-[#1F2329] bg-[#0A0B0D] px-4 py-3 sm:px-6 lg:px-8">
-              <div className="mx-auto flex w-full max-w-[1536px] items-center justify-between gap-3">
+              {saveState === "error" && <p role="alert" className="mb-2 text-center text-[14px] leading-6 text-red-400">저장하지 못했습니다. 기기의 저장 공간을 확인해 주세요.</p>}
+              <div className="mx-auto flex w-full max-w-[1536px] flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={handleBackToModuleList}
@@ -1783,362 +1350,39 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                 >
                   <ChevronLeft className="h-4 w-4" /> 기본 부품 수정
                 </button>
+                <button type="button" onClick={saveState === "saved" ? () => onNavigate?.("projects") : saveProject}
+                  disabled={isAddingModuleSet} className="ml-auto min-h-11 rounded-lg border border-border-primary px-5 text-[14px] leading-6 text-brand-primary">
+                  {saveState === "saved" ? "저장 완료 · 내 프로젝트 보기" : "프로젝트에 저장"}
+                </button>
                 <button
                   type="button"
-                  onClick={handleCompleteModular}
+                  onClick={() => startModeling("modular")}
                   disabled={isAddingModuleSet}
                   className="np-primary-action flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-primary px-6 text-[14px] leading-6 text-black transition disabled:opacity-50 sm:min-w-[160px]"
                 >
-                  완료 <ChevronRight className="h-4 w-4" />
+                  모델링 진행 <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             </div>
           </>
         ) : (
-          <div className="contents">
-            <div className="contents">
-              <section className="col-start-1 row-start-2 flex min-w-0 flex-col p-4 lg:overflow-hidden">
-                <div className="mb-3 flex shrink-0 items-center justify-between">
-                  <div>
-                    <h3 className="text-[17px] font-medium text-white">{"\ubaa8\ub4c8\ud654 \uce94\ubc84\uc2a4"}</h3>
-                    <p className="mt-1 text-[14px] text-neutral-400">
-                      {isAddingModuleScan
-                        ? "AI\uac00 \uc0c8 \uc7a5\ube44 \ud6c4\ubcf4\uc640 \ud3ec\uc778\ud2b8\ub97c \ubd84\uc11d \uc911\uc785\ub2c8\ub2e4."
-                        : isBuildingModuleSet
-                          ? "AI\uac00 \uc7a5\ube44 \uc138\ud2b8\ub97c \uad6c\uc131 \uc911\uc785\ub2c8\ub2e4."
-                          : isModuleListConfirmed
-                            ? "\uc0dd\uc131\ub41c \uc7a5\ube44 \uc138\ud2b8\ub97c \ud655\uc778\ud558\uace0 \ud544\uc694\ud558\uba74 \uc774\uc804\uc73c\ub85c \ub3cc\uc544\uac00 \uc218\uc815\ud569\ub2c8\ub2e4."
-                            : isScanningModules
-                              ? "\uc774\ubbf8\uc9c0\uc5d0\uc11c \ubd84\ub9ac \uac00\ub2a5\ud55c \uc7a5\ube44 \uc9c0\uc810\uc744 \uc2a4\uce94\ud558\ub294 \uc911"
-                              : "AI\uac00 \uc774\ubbf8\uc9c0\uc5d0\uc11c \uc778\uc2dd\ud55c \uc7a5\ube44 \ud6c4\ubcf4\uc785\ub2c8\ub2e4. \ud3ec\uc778\ud2b8\ub97c \uc62e\uae30\uac70\ub098 \uc601\uc5ed\uc744 \uc120\ud0dd\ud574 \ubcf4\uc815\ud560 \uc218 \uc788\uc2b5\ub2c8\ub2e4."}
-                    </p>
-                  </div>
-                  <span className={`rounded-full border px-2.5 py-1 text-[14px] font-medium ${
-                    isModularScanActive
-                      ? "border-brand-primary/30 bg-brand-primary/10 text-brand-primary"
-                      : "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80]"
-                  }`}>
-                    {isAddingModuleScan || isScanningModules ? "AI Scan" : isBuildingModuleSet ? "Set Building" : isModuleListConfirmed ? "Set Ready" : "\ucd94\ucc9c \uc9c0\uc810 \ud45c\uc2dc"}
-                  </span>
-                </div>
-
-                <div className="relative flex min-h-[320px] w-full flex-none items-center justify-center overflow-hidden rounded-xl border border-[#1F2329] bg-white p-4 sm:min-h-[420px] lg:min-h-0 lg:flex-1">
-                  <img
-                    src={isModuleScanComplete ? ORC_MODULE_RESULT_IMAGE : ORC_MODULE_SCAN_IMAGE}
-                    alt="orc modular canvas"
-                    className={`max-h-full max-w-full object-contain transition duration-500 ${isModularScanActive ? "opacity-55" : "opacity-100"}`}
-                  />
-
-                  {(isScanningModules || isAddingModuleScan) && (
-                    <div className="pointer-events-none absolute inset-0 overflow-hidden bg-black/[0.06]">
-                      <div className="absolute inset-0 opacity-35 [background-image:linear-gradient(rgba(224,161,46,0.2)_1px,transparent_1px),linear-gradient(90deg,rgba(224,161,46,0.16)_1px,transparent_1px)] [background-size:42px_42px]" />
-                      <motion.div
-                        className="absolute left-5 right-5 h-[2px] bg-brand-primary shadow-[0_0_12px_rgba(224,161,46,0.9)]"
-                        animate={{ top: ["7%", "93%"] }}
-                        transition={{ duration: 1.18, repeat: Infinity, ease: "linear" }}
-                      >
-                        <div className="absolute -top-[7px] left-0 right-0 h-[16px] bg-gradient-to-b from-transparent via-brand-primary/20 to-transparent" />
-                        <div className="absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full bg-brand-primary shadow-[0_0_10px_rgba(224,161,46,0.9)]" />
-                        <div className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-brand-primary shadow-[0_0_10px_rgba(224,161,46,0.9)]" />
-                      </motion.div>
-
-                      {[
-                        ["18%", "28%", 0],
-                        ["62%", "23%", 0.18],
-                        ["48%", "45%", 0.34],
-                        ["71%", "58%", 0.52],
-                        ["31%", "70%", 0.7],
-                      ].map(([left, top, delay]) => (
-                        <motion.span
-                          key={`${left}-${top}`}
-                          className="absolute h-2 w-2 rounded-full border border-brand-primary bg-brand-primary/55 shadow-[0_0_10px_rgba(224,161,46,0.8)]"
-                          style={{ left, top }}
-                          animate={{ opacity: [0.2, 1, 0.25], scale: [0.75, 1.35, 0.85] }}
-                          transition={{ duration: 0.9, repeat: Infinity, delay: Number(delay), ease: "easeInOut" }}
-                        />
-                      ))}
-
-                      <div className="absolute left-5 top-5 h-10 w-10 border-l-2 border-t-2 border-brand-primary/65" />
-                      <div className="absolute right-5 top-5 h-10 w-10 border-r-2 border-t-2 border-brand-primary/65" />
-                      <div className="absolute bottom-5 left-5 h-10 w-10 border-b-2 border-l-2 border-brand-primary/65" />
-                      <div className="absolute bottom-5 right-5 h-10 w-10 border-b-2 border-r-2 border-brand-primary/65" />
-
-                      <div className="absolute inset-x-0 bottom-6 flex justify-center">
-                        <div className="rounded-lg border border-brand-primary/35 bg-black/70 px-4 py-2 text-center backdrop-blur-sm">
-                          <div className="mb-1 flex items-center justify-center gap-2 text-brand-primary">
-                            <Wand2 className="h-4 w-4 animate-pulse" />
-                            <span className="text-[14px] font-medium">AI Scan</span>
-                          </div>
-                          <p className="text-[14px] font-medium text-white">{isAddingModuleScan ? "\uc0c8 \uc7a5\ube44 \ud6c4\ubcf4 \ubd84\uc11d \uc911" : "\ud30c\uce20 \ud6c4\ubcf4 \uc9c0\uc810 \ubd84\uc11d \uc911"}</p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {isBuildingModuleSet && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/20 backdrop-blur-[1px]">
-                      <div className="rounded-xl border border-brand-primary/30 bg-black/70 px-5 py-4 text-center shadow-2xl">
-                        <LoadingIndicator size="md" label={"\u0041\u0049\uac00 \uc7a5\ube44 \uc138\ud2b8\ub97c \uad6c\uc131 \uc911\uc785\ub2c8\ub2e4"} layout="stacked" />
-                      </div>
-                    </div>
-                  )}
-
-                  {isModuleScanComplete && !isBuildingModuleSet && !isModuleListConfirmed && (
-                    <div
-                      className={`absolute inset-0 ${isAreaSelectMode ? "cursor-crosshair touch-none" : ""}`}
-                      onPointerDown={handleCanvasAreaStart}
-                      onPointerMove={handleCanvasAreaMove}
-                      onPointerUp={handleCanvasAreaEnd}
-                      onPointerLeave={handleCanvasAreaEnd}
-                    >
-                      {isAreaSelectMode && (
-                        <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-                          {areaSelectionMode === "edit" && selectedPartData.path && selectedPartData.path.length > 2 && draftPath.length === 0 && (
-                            <polygon
-                              points={selectedPartData.path.map((point) => `${point.left},${point.top}`).join(" ")}
-                              fill="rgba(224,161,46,0.12)"
-                              stroke="var(--color-brand-primary)"
-                              strokeWidth="0.35"
-                              strokeDasharray="1.3 0.9"
-                              vectorEffect="non-scaling-stroke"
-                            />
-                          )}
-                          {draftPath.length > 1 && (
-                            <polyline
-                              points={draftPath.map((point) => `${point.left},${point.top}`).join(" ")}
-                              fill="none"
-                              stroke="var(--color-brand-primary)"
-                              strokeWidth="0.55"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              vectorEffect="non-scaling-stroke"
-                            />
-                          )}
-                          {draftPath.length > 2 && (
-                            <polygon
-                              points={draftPath.map((point) => `${point.left},${point.top}`).join(" ")}
-                              fill="rgba(224,161,46,0.14)"
-                              stroke="#111111"
-                              strokeWidth="0.14"
-                              strokeDasharray="1.2 0.7"
-                              vectorEffect="non-scaling-stroke"
-                            />
-                          )}
-                        </svg>
-                      )}
-
-                      {moduleParts.map((part) => {
-                        const isSelected = selectedPart === part.id;
-                        return (
-                          <button
-                            key={part.id}
-                            type="button"
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setSelectedPart(part.id);
-                            }}
-                            className={`group absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-black/45 bg-brand-primary shadow-[0_0_0_5px_rgba(224,161,46,0.22)] transition hover:scale-125 ${
-                              isSelected ? "scale-125 ring-4 ring-brand-primary/35" : ""
-                            }`}
-                            style={{ left: part.point.left, top: part.point.top }}
-                          >
-                            <span className={`pointer-events-none absolute left-1/2 top-6 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/75 px-2 py-1 text-[14px] font-medium text-white backdrop-blur-sm transition ${
-                              isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                            }`}>
-                              {moduleDrafts[part.id]?.label ?? part.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-
-                      {isAreaSelectMode && draftPath.length > 2 && (
-                        <span
-                          className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-md bg-black/75 px-2 py-1 text-[14px] font-medium text-white"
-                          style={{
-                            left: `${draftPath[0].left}%`,
-                            top: `${Math.max(4, draftPath[0].top - 5)}%`,
-                          }}
-                        >
-                          {areaSelectionMode === "new" ? "\uc0c8 \ubaa8\ub4c8 \uc601\uc5ed" : "\uc601\uc5ed \uc218\uc815"}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {isModuleScanComplete && !isModuleListConfirmed && (
-                  <div className="mt-3 flex shrink-0 justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startAreaSelection("new")}
-                        disabled={isAddingModuleScan || isBuildingModuleSet || !selectedPart}
-                        className={`h-9 rounded-lg border px-3 text-[14px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                          areaSelectionMode === "new" ? "border-brand-primary bg-brand-primary text-black" : "border-[#2A2E36] bg-[#111317] text-neutral-300 hover:bg-[#171A20]"
-                        }`}
-                      >
-                        {"\uc601\uc5ed \uc120\ud0dd"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => startAreaSelection("edit")}
-                        disabled={isAddingModuleScan || isBuildingModuleSet}
-                        className={`h-9 rounded-lg border px-3 text-[14px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                          areaSelectionMode === "edit" ? "border-brand-primary bg-brand-primary text-black" : "border-[#2A2E36] bg-[#111317] text-neutral-300 hover:bg-[#171A20]"
-                        }`}
-                      >
-                        {"\uc120\ud0dd \uc218\uc815"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmDrawnArea}
-                        disabled={draftPath.length < 3 || isAddingModuleScan || isBuildingModuleSet}
-                        className="np-primary-action flex h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-primary px-3 text-[14px] font-medium text-black transition hover:bg-[#F0B43A] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {isAddingModuleScan ? <LoadingIndicator tone="current" /> : <Wand2 className="h-4 w-4" />}
-                        {"\uc120\ud0dd \uc601\uc5ed \ud655\uc778"}
-                      </button>
-                  </div>
-                )}
-              </section>
-
-              <aside className="col-start-1 row-start-3 flex min-h-[560px] flex-col border-t border-[#1F2329] bg-[#0A0B0D] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:min-h-0 lg:border-l lg:border-t-0">
-                <WorkflowSidebarHeader
-                  title={isModuleListConfirmed ? "모듈화 세트" : "전체 모듈 리스트"}
-                  action={
-                    <span className="rounded-md border border-[#2A2E36] bg-[#0A0B0D] px-2.5 py-1 text-[14px] text-neutral-400">
-                      {isModuleListConfirmed ? `${moduleSets.length}개 세트` : `${moduleParts.length}개`}
-                    </span>
-                  }
-                />
-                {isBuildingModuleSet ? (
-                  <section className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 text-center">
-                    <LoadingIndicator size="lg" label={"\ubaa8\ub4c8\ud654 \uc138\ud2b8 \uc0dd\uc131 \uc911"} layout="stacked" />
-                  </section>
-                ) : (
-                  <div className="relative grid min-h-0 flex-1 grid-cols-1">
-                    <section className={`${isModuleListConfirmed ? "hidden" : "flex"} min-h-0 flex-col`}>
-                      <div className="min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar">
-                        {!isModuleScanComplete ? (
-                          <div className="flex h-full min-h-[260px] items-center justify-center rounded-xl border border-dashed border-[#1F2329] bg-[#050505]">
-                            <LoadingIndicator size="md" />
-                          </div>
-                        ) : (
-                          <div className="space-y-2.5">
-                            {moduleParts.map((part) => {
-                              const draft = moduleDrafts[part.id] ?? { label: part.label, keyword: part.keyword, setName: part.setName };
-                              const isSelected = selectedPart === part.id;
-                              return (
-                                <div
-                                  key={part.id}
-                                  role="button"
-                                  tabIndex={0}
-                                  onClick={() => setSelectedPart(part.id)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" || e.key === " ") setSelectedPart(part.id);
-                                  }}
-                                  className={`w-full rounded-xl border p-3 text-left transition ${
-                                    isSelected ? "border-brand-primary bg-brand-primary/5" : "border-[#1F2329] bg-[#111317] hover:border-[#3A404F]"
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-3">
-                                    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
-                                      {renderModuleThumbnail(part, "h-full w-full object-contain p-1")}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <p className="truncate text-[15px] font-medium text-white">{draft.label}</p>
-                                        {!isModuleListConfirmed && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleRemoveModulePart(part.id);
-                                            }}
-                                            disabled={moduleParts.length <= 1}
-                                            className="shrink-0 rounded-lg border border-[#2A2E36] px-2.5 py-1 text-[14px] font-medium text-neutral-300 transition hover:border-brand-primary/50 hover:bg-[#171A20] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-                                          >
-                                            {"\uc0ad\uc81c"}
-                                          </button>
-                                        )}
-                                      </div>
-                                      <p className="mt-1 truncate text-[14px] text-neutral-400">{draft.keyword}</p>
-                                    </div>
-                                  </div>
-
-                                  {!isModuleListConfirmed && isSelected && (
-                                    <div className="mt-3 flex gap-2 border-t border-[#1F2329] pt-3">
-                                      <input
-                                        value={moduleNameInputs[part.id] ?? draft.label}
-                                        onChange={(e) => updateModuleNameInput(part.id, e.target.value)}
-                                        className="h-9 min-w-0 flex-1 rounded-lg border border-[#2A2E36] bg-[#050505] px-3 text-[14px] text-white outline-none focus:border-brand-primary/60"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          applyModuleNameChange(part.id);
-                                        }}
-                                        className="np-primary-action flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-primary px-3 text-[14px] font-medium text-black transition hover:bg-[#F0B43A]"
-                                      >
-                                        {"\ubcc0\uacbd"}
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      {!isModuleListConfirmed && isModuleScanComplete && (
-                        <div className="border-t border-[#1F2329] p-4">
-                          <div className="grid grid-cols-[0.38fr_0.62fr] gap-2">
-                            <button
-                              type="button"
-                              onClick={handleAddModulePart}
-                              disabled={!isModuleScanComplete || isAddingModuleScan || isModuleListConfirmed}
-                              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2A2E36] bg-[#111317] py-3.5 text-[14px] font-medium text-neutral-300 transition hover:bg-[#171A20] disabled:cursor-not-allowed disabled:opacity-55"
-                            >
-                              {isAddingModuleScan ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
-                              {isAddingModuleScan ? "AI \ud6c4\ubcf4 \ucd94\uac00 \uc911" : "\ubaa8\ub4c8 \ucd94\uac00"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleConfirmModuleList}
-                              disabled={!isModuleScanComplete || isBuildingModuleSet || moduleParts.length === 0}
-                              className="np-primary-action flex items-center justify-center gap-2 rounded-xl bg-brand-primary py-3.5 text-[14px] font-medium text-black transition hover:bg-[#F0B43A] disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {isBuildingModuleSet ? <LoadingIndicator tone="current" /> : <Sparkles className="h-4 w-4" />}
-                              {"\ub9ac\uc2a4\ud2b8 \ud655\uc815"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </section>
-
-                  </div>
-                )}
-              </aside>
-            </div>
-          </div>
+          <TurnaroundModules
+            studioId={studioId}
+            selectedGridImage={selectedGridImage}
+            parts={moduleParts} onParts={setModuleParts}
+            selectedPart={selectedPart} onSelect={setSelectedPart}
+            scanComplete={isModuleScanComplete} onScanned={setIsModuleScanComplete}
+            onConfirm={handleConfirmModuleList} onPreview={openModuleImagePreview}
+            mobile={mobile} confirmed={isModuleListConfirmed}
+            onBack={() => setExpertTab("turnaround")} savePanel={savePanel}
+          />
         )}
 
-        <AnimatePresence>
-          {moduleImagePreview && (
-            <motion.div
-              role="presentation"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onMouseDown={closeModuleImagePreview}
-              className="fixed inset-0 z-[180] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
-            >
+        {moduleImagePreview && (
+          <ModalLayer onClose={closeModuleImagePreview} aria-labelledby="module-preview-title"
+            onMouseDown={event => { if (event.target === event.currentTarget) closeModuleImagePreview(); }}
+            className="fixed inset-0 z-[400] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6">
               <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="module-preview-title"
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.98 }}
@@ -2151,26 +1395,32 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   </h2>
                   <button
                     type="button"
-                    autoFocus
                     onClick={closeModuleImagePreview}
                     aria-label="이미지 크게 보기 닫기"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-300 transition hover:bg-white/10 hover:text-white"
                   >
                     <X className="h-5 w-5" />
                   </button>
                 </div>
                 <div className="relative flex h-[min(70dvh,700px)] min-h-0 items-center justify-center overflow-hidden bg-white">
-                  <img
-                    src={moduleImagePreview.src}
-                    alt={moduleImagePreview.title}
-                    className={moduleImagePreview.cropArea ? "absolute" : "h-full w-full object-contain p-2 sm:p-5"}
-                    style={moduleImagePreview.cropArea ? cropImageStyle(moduleImagePreview.cropArea) : undefined}
-                  />
+                  {moduleImagePreview.part ?
+                    <div className="h-full w-full p-5"><MaskedPart part={moduleImagePreview.part} source={moduleImagePreview.src} /></div> :
+                    <img src={moduleImagePreview.src} alt={moduleImagePreview.title} className="h-full w-full object-contain p-2 sm:p-5" />}
                 </div>
+                {moduleImagePreview.angles && (
+                  <div className="flex shrink-0 justify-center gap-2 border-t border-border-primary p-3" role="group" aria-label="착용 각도">
+                    {moduleImagePreview.angles.map((src, index) => (
+                      <button type="button" key={src} aria-pressed={src === moduleImagePreview.src}
+                        onClick={() => setModuleImagePreview({ ...moduleImagePreview, src })}
+                        className="min-h-11 rounded-lg border border-border-primary px-5 text-[14px] leading-6 text-neutral-300 hover:bg-white/5 aria-pressed:border-brand-primary aria-pressed:text-brand-primary">
+                        {views[index].label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+          </ModalLayer>
+        )}
 
         <AnimatePresence>
           {isComparisonModalOpen && (
@@ -2206,7 +1456,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
                   <div className="mb-4 grid grid-cols-4 gap-3">
-                    {TURNAROUND_VIEWS.map((view) => {
+                    {views.map((view) => {
                       const isActive = previewViewId === view.id;
                       return (
                         <button
@@ -2263,15 +1513,10 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
           )}
         </AnimatePresence>
 
-        <AnimatePresence>
-          {editingView && editingViewId && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onMouseDown={closeViewModifier}
-              className="fixed inset-0 z-[180] flex items-center justify-center bg-black/60 p-5 backdrop-blur-[2px]"
-            >
+        {editingView && editingViewId && (
+          <ModalLayer onClose={closeViewModifier} aria-label={editingView.label + " 턴어라운드 수정"}
+            className="fixed inset-0 z-[400] flex items-center justify-center bg-black/60 p-2 backdrop-blur-[2px] sm:p-5"
+            onMouseDown={event => { if (event.target === event.currentTarget) closeViewModifier(); }}>
               <motion.div
                 initial={{ opacity: 0, y: 14, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -2282,13 +1527,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
               >
                 <div className="flex shrink-0 items-center justify-between border-b border-[#1F2329] px-5 py-4">
                   <div>
-                    <p className="text-[14px] font-medium text-brand-primary">턴어라운드 수정</p>
-                    <h3 className="mt-0.5 text-[18px] font-medium text-white">{editingView.label}</h3>
+                    <p className="text-[14px] leading-6 text-brand-primary">턴어라운드 수정</p>
+                    <h3 className="mt-0.5 text-[16px] font-semibold leading-6 text-white">{editingView.label}</h3>
                   </div>
                   <button
                     type="button"
-                    onClick={closeViewModifier}
-                    className="rounded-md p-2 text-neutral-400 transition hover:bg-white/5 hover:text-white"
+                    onClick={closeViewModifier} disabled={regeneratingViews.has(editingViewId)}
+                    className="grid h-11 w-11 place-items-center rounded-md text-neutral-400 transition hover:bg-white/5 hover:text-white"
                     aria-label="수정 팝업 닫기"
                   >
                     <X className="h-5 w-5" />
@@ -2296,54 +1541,25 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                 </div>
 
                 <div
-                  className={`grid min-h-0 flex-1 overflow-hidden ${
-                    editingViewHistory.length > 1
-                      ? "grid-cols-[minmax(0,1fr)_220px]"
-                      : "grid-cols-1"
+                  className={`grid min-h-0 flex-1 overflow-hidden ${editingViewHistory.length > 1
+                    ? "grid-cols-1 grid-rows-[minmax(0,1fr)_96px] md:grid-cols-[minmax(0,1fr)_220px] md:grid-rows-1"
+                    : "grid-cols-1"
                   }`}
                 >
-                  <div className="min-h-0 overflow-y-auto p-5 custom-scrollbar">
-                    <div
-                      ref={viewEditCanvasRef}
-                      onPointerDown={handleViewEditPointerDown}
-                      onPointerMove={handleViewEditPointerMove}
-                      onPointerUp={handleViewEditPointerUp}
-                      onPointerCancel={handleViewEditPointerUp}
-                      className={`relative h-[clamp(360px,55vh,620px)] touch-none overflow-hidden rounded-lg border bg-white ${
-                        isViewAreaSelectionEnabled
-                          ? "cursor-crosshair border-brand-primary"
-                          : "border-[#2A2E36]"
-                      }`}
-                    >
+                  <div className="min-h-0 overflow-y-auto p-3 custom-scrollbar sm:p-5">
+                    <div className="np-angle-stage relative flex h-[clamp(200px,32dvh,360px)] items-center justify-center overflow-hidden rounded-lg border border-border-primary bg-white md:h-[clamp(360px,55vh,620px)]">
+                      <div ref={viewEditCanvasRef}
+                        onPointerDown={handleViewEditPointerDown}
+                        onPointerMove={handleViewEditPointerMove}
+                        onPointerUp={handleViewEditPointerUp}
+                        onPointerCancel={handleViewEditPointerUp}
+                        className={`${studioId === 2 ? "np-angle-image" : "np-orc-image"} relative ${isViewAreaSelectionEnabled ? "cursor-crosshair touch-none" : ""}`}>
                       <img
                         src={`${editingView.img}?version=${activeEditingViewVersion}`}
                         alt={`${editingView.label} 수정 이미지`}
                         draggable={false}
                         className="pointer-events-none h-full w-full select-none object-contain"
                       />
-
-                      <button
-                        type="button"
-                        disabled={regeneratingViews.has(editingViewId)}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={() => setIsViewAreaSelectionEnabled((current) => !current)}
-                        className={`absolute left-4 top-4 z-20 flex items-center gap-2 rounded-lg border px-3 py-2 text-[14px] font-medium shadow-lg backdrop-blur-md transition ${
-                          isViewAreaSelectionEnabled
-                            ? "border-brand-primary bg-brand-primary text-black"
-                            : "border-white/15 bg-black/65 text-white hover:bg-black/80"
-                        }`}
-                      >
-                        <PenTool className="h-4 w-4" />
-                        영역 선택
-                      </button>
-
-                      {isViewAreaSelectionEnabled && viewEditSelection.length === 0 && (
-                        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center">
-                          <span className="rounded-full bg-black/70 px-3 py-1.5 text-[14px] text-white backdrop-blur">
-                            수정할 영역의 경계를 따라 그려주세요
-                          </span>
-                        </div>
-                      )}
 
                       {viewEditSelection.length > 0 && (
                         <svg
@@ -2357,7 +1573,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               points={viewEditSelection.map((point) => `${point.left},${point.top}`).join(" ")}
                               fill="rgba(224,161,46,0.22)"
                               stroke="var(--color-brand-primary)"
-                              strokeWidth="0.6"
+                              strokeWidth="1.6"
                               strokeDasharray="1.5 1"
                               vectorEffect="non-scaling-stroke"
                             />
@@ -2366,7 +1582,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               points={viewEditSelection.map((point) => `${point.left},${point.top}`).join(" ")}
                               fill="none"
                               stroke="var(--color-brand-primary)"
-                              strokeWidth="0.8"
+                              strokeWidth="1.8"
                               strokeLinecap="round"
                               strokeLinejoin="round"
                               vectorEffect="non-scaling-stroke"
@@ -2375,6 +1591,7 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                         </svg>
                       )}
 
+                      </div>
                       {regeneratingViews.has(editingViewId) && (
                         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 text-white backdrop-blur-sm">
                           <LoadingIndicator size="md" label="수정 이미지 생성 중" layout="stacked" />
@@ -2382,24 +1599,36 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                       )}
                     </div>
 
-                    <div className="mt-5">
-                      <label htmlFor="turnaround-view-edit-prompt" className="text-[15px] font-medium text-white">
-                        수정할 내용
-                      </label>
+                    <div className="mt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <label htmlFor="turnaround-view-edit-prompt" className="text-[14px] leading-6 text-white">수정할 내용</label>
+                        <div className="flex gap-1">
+                          {viewEditSelection.length > 0 && <button type="button" onClick={() => setViewEditSelection([])}
+                            disabled={regeneratingViews.has(editingViewId)} className="min-h-11 rounded-lg px-2 text-[14px] leading-6 text-text-secondary">영역 해제</button>}
+                          <button type="button" disabled={regeneratingViews.has(editingViewId)}
+                            aria-pressed={isViewAreaSelectionEnabled}
+                            onClick={() => setIsViewAreaSelectionEnabled(current => !current)}
+                            className="flex min-h-11 items-center gap-1 rounded-lg border border-border-primary px-2 text-[14px] leading-6 aria-pressed:border-brand-primary aria-pressed:text-brand-primary">
+                            <PenTool size={16} />영역 선택
+                          </button>
+                        </div>
+                      </div>
+                      {isViewAreaSelectionEnabled && <p className="text-[12px] leading-[18px] text-brand-primary">원본에서 수정할 부분을 둘러 그려 주세요.</p>}
                       <textarea
                         id="turnaround-view-edit-prompt"
-                        autoFocus
+                        autoFocus={!mobile}
+                        disabled={regeneratingViews.has(editingViewId)}
                         value={viewEditDraft}
                         onChange={(event) => setViewEditDraft(event.target.value)}
-                        placeholder="예: 어깨 갑옷 크기를 정면과 동일하게 맞춰줘"
+                        placeholder={issues[0].correctionPrompt}
                         className="mt-2 h-24 w-full resize-none rounded-lg border border-[#343842] bg-[#111317] px-3.5 py-3 text-[14px] leading-6 text-white outline-none transition placeholder:text-neutral-500 focus:border-brand-primary"
                       />
                     </div>
                   </div>
 
                   {editingViewHistory.length > 1 && (
-                    <aside className="min-h-0 overflow-y-auto border-l border-[#1F2329] bg-[#08090B] p-3 custom-scrollbar">
-                      <div className="space-y-3">
+                    <aside className="min-h-0 overflow-auto border-l border-[#1F2329] bg-[#08090B] p-2 custom-scrollbar md:p-3">
+                      <div className="flex gap-2 md:block md:space-y-3">
                         {editingViewHistory.map((version) => {
                           const isActive = activeEditingViewVersion === version.id;
                           return (
@@ -2408,11 +1637,13 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                               type="button"
                               onClick={() => handleSelectViewVersion(version)}
                               aria-label={`${editingView.label} 버전 ${version.id + 1} 선택`}
-                              className={`w-full overflow-hidden rounded-lg border transition ${
+                              aria-pressed={isActive}
+                              className={`w-24 shrink-0 overflow-hidden rounded-lg border transition md:w-full ${
                                 isActive ? "border-brand-primary" : "border-[#2A2E36] hover:border-[#555A64]"
                               }`}
                             >
                               <div className="relative aspect-[4/3] overflow-hidden bg-white">
+                                <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 text-[12px] leading-[18px] text-white">{version.id ? `수정 ${version.id}` : "원본"}</span>
                                 <img
                                   src={`${editingView.img}?version=${version.id}`}
                                   alt=""
@@ -2432,26 +1663,26 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center justify-between gap-4 border-t border-[#1F2329] px-5 py-4">
-                  <p className="text-[14px] text-neutral-500">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#1F2329] p-3 md:gap-4 md:px-5 md:py-4">
+                  <p className="text-[12px] leading-[18px] text-text-secondary md:text-[14px] md:leading-6">
                     {lockedViews.has(editingViewId)
                       ? "잠금 해제 후 수정할 수 있습니다."
                       : hasViewEditSelection
-                        ? "선택한 영역을 기준으로 수정합니다."
-                        : "영역을 선택하지 않으면 전체 이미지를 수정합니다."}
+                        ? "선택 영역과 수정 내용을 버전별로 기록합니다."
+                        : "수정 내용을 버전별로 기록합니다."}
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="ml-auto flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={closeViewModifier}
+                      onClick={closeViewModifier} disabled={regeneratingViews.has(editingViewId)}
                       className="rounded-lg border border-[#2A2E36] px-4 py-2.5 text-[14px] font-medium text-neutral-300 transition hover:bg-white/5 hover:text-white"
                     >
-                      취소
+                      {editingViewHistory.length > 1 ? "수정 완료" : "취소"}
                     </button>
                     <button
                       type="button"
                       disabled={
-                        !viewEditDraft.trim() ||
+                        !viewEditDraft.trim() || isDrawingViewArea ||
                         lockedViews.has(editingViewId) ||
                         regeneratingViews.has(editingViewId)
                       }
@@ -2474,9 +1705,8 @@ export default function TurnaroundPage({ onNavigate }: TurnaroundPageProps) {
                   </div>
                 </div>
               </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+          </ModalLayer>
+        )}
       </main>
     </div>
   );

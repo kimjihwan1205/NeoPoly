@@ -38,7 +38,7 @@ export default function AIOrganizeOptionsDialog({
             <div className="min-w-0">
               <h2 className="text-[20px] font-semibold text-white">AI {label} 정리</h2>
               <p className="mt-1 text-[13px] leading-5 text-text-tertiary">
-                MVP · 제목·본문·태그의 규칙 기반 제안입니다. 실제 AI 이미지 분석은 아직 연결되지 않았습니다.
+                정리할 {label}의 범위를 선택하세요.
               </p>
             </div>
           </div>

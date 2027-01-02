@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { studioCharacter, studioSource, studioViews } from "./studioCharacters";
 import {
   createGeneratedProject,
   filterActiveConsistencyIssues,
@@ -6,6 +7,7 @@ import {
   getInitialModuleSelection,
   getTurnaroundHeaderPresentation,
   getTurnaroundHeaderTabState,
+  projectPolygonCount,
   requestModelGeneration,
   requestTurnaroundFlow,
   resolveImageWorkflowNextStep,
@@ -33,6 +35,54 @@ assert.deepEqual(project.viewerImages, [
 ]);
 assert.equal(project.tags.includes("#4개모듈세트"), true);
 assert.equal(project.tags.includes("#500K"), true);
+assert.equal(project.sourceWorkId, "orc-demo");
+assert.equal(project.polygonCount, 500000);
+assert.equal(project.workflowAssets.renderImage, undefined);
+assert.equal(project.workflowAssets.renderPrompt, undefined);
+assert.equal(project.image, project.viewerImages[0]);
+assert.equal(projectPolygonCount({ tags: ["#오크", "#150K"] }), 150000);
+assert.equal(projectPolygonCount({ polygonCount: 214000, tags: ["#500K"] }), 214000);
+assert.equal(projectPolygonCount({ polygonCount: -1 }), 500000);
+
+for (const studioId of [1, 3, 4, 5, 6] as const) {
+  const character = studioCharacter(studioId);
+  const project = createGeneratedProject("저장된 모델", 0, 150000, {
+    studioId, selectedGridImage: 1, viewerImages: [], representativeImage: "", moduleSetTitle: "",
+  });
+  assert.equal(project.sourceWorkId, character.sourceWorkId);
+  assert.equal(project.image, studioViews(studioId, 1)[0]);
+  assert.equal(project.workflowAssets.finalModelImage, studioViews(studioId, 1)[0]);
+  assert.equal(project.selectedModuleSetId, undefined);
+  assert.deepEqual(project.workflowAssets.sourceImages, [studioSource(studioId, 1)]);
+  assert.deepEqual(project.referenceImages, character.references);
+  assert.ok(project.tags.includes(character.tag));
+  assert.doesNotMatch(JSON.stringify(project), /orc-demo|\/orc[_/]|#오크|#0개모듈세트/i);
+}
+
+const modules = {
+  selectedGridImage: 1, isModuleScanComplete: true, isModuleListConfirmed: true,
+  moduleParts: [{ id: "manual-1", label: "가죽 장식", paths: [[[1, 1], [50, 12], [15, 78]]] }],
+  generatedModules: ["manual-1"], moduleSets: [], selectedPart: "manual-1",
+  moduleDrafts: {}, moduleNameInputs: {}, newSetTag: "",
+};
+const preview = {
+  representativeImage: "/images/orc_3DF/orc_03_3dF01.png",
+  viewerImages: ["/images/orc_3DF/orc_03_3dF01.png"],
+  moduleSetTitle: "습격 전투 세트",
+  selectedGridImage: 1, selectedModuleSetId: "03",
+  moduleSession: modules, promptSession: { prompt: "전투 오크", references: [2, 4] },
+  renderPrompt: "생성하지 않고 닫은 프롬프트",
+};
+const restored = JSON.parse(JSON.stringify(createGeneratedProject("저장한 오크", 4, 214000, preview)));
+assert.deepEqual(restored.workflowAssets.sourceImages, ["/images/orc/orc_create02.png"]);
+assert.equal(restored.selectedGridImage, 1);
+assert.equal(restored.selectedModuleSetId, "03");
+assert.equal(restored.polygonCount, 214000);
+assert.equal(restored.workflowAssets.renderImage, undefined);
+assert.equal(restored.workflowAssets.renderPrompt, undefined);
+assert.deepEqual(restored.moduleSession, modules);
+assert.deepEqual(restored.promptSession, preview.promptSession);
+assert.equal(createGeneratedProject("다른 시안", 4, 80000, { ...preview, selectedGridImage: 3 }).moduleSession, undefined);
 
 const savedPreviewProject = createGeneratedProject(
   "정찰 장비 오크",

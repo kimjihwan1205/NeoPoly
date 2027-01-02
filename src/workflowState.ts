@@ -1,4 +1,9 @@
+import type { TurnaroundModuleSession } from "./turnaroundModuleSession";
+import { studioCharacter, studioSource, studioViews, type StudioId } from "./studioCharacters";
+
 export const MODEL_GENERATION_REQUEST_KEY = "neopoly:model-generation-request";
+// Only the prototype's new-model sequence uses this clock. Opening a GLB is independent.
+export const MODEL_GENERATION_DURATION_MS = 10_000;
 export const PROJECT_STORAGE_KEY = "neopoly_projects_v3";
 
 export type TurnaroundTab = "turnaround" | "modular";
@@ -87,11 +92,28 @@ export function getTurnaroundHeaderPresentation(
   };
 }
 
+export const POLYGON_TARGETS = {
+  "80K": 80000,
+  "150K": 150000,
+  "500K": 500000,
+  "700K": 700000,
+};
+
+export function projectPolygonCount(project?: { polygonCount?: number; tags?: string[] }) {
+  if (project?.polygonCount && Number.isSafeInteger(project.polygonCount) && project.polygonCount > 0) {
+    return project.polygonCount;
+  }
+  // Earlier versions only saved the selected quality as a tag.
+  const quality = project?.tags?.find(tag => /^#(?:80|150|500|700)K$/.test(tag));
+  return quality ? POLYGON_TARGETS[quality.slice(1) as keyof typeof POLYGON_TARGETS] : POLYGON_TARGETS["500K"];
+}
+
 export function createGeneratedProject(
   name: string,
   moduleSetCount: number,
   polygonCount: number,
   preview?: {
+    studioId?: StudioId;
     representativeImage: string;
     viewerImages: string[];
     moduleSetTitle: string;
@@ -100,58 +122,66 @@ export function createGeneratedProject(
     sourceImages?: string[];
     moduleSetImages?: string[];
     finalModelImage?: string;
+    selectedGridImage?: number;
+    selectedModuleSetId?: string;
+    moduleSession?: TurnaroundModuleSession;
+    promptSession?: object;
   },
 ) {
-  const defaultImage = "/images/Discover_in_orc01.png";
-  const defaultViewerImages = [
+  const studioId = preview?.studioId ?? 2;
+  const character = studioCharacter(studioId);
+  const selectedGridImage = Number.isSafeInteger(preview?.selectedGridImage) && preview.selectedGridImage >= 0
+    ? preview.selectedGridImage : 0;
+  const defaultViewerImages = studioId === 2 ? [
     "/images/orc_3DF/orc_00_3dF01.png",
     "/images/orc_3DF/orc_00_3dF02.png",
     "/images/orc_3DF/orc_00_3dF03.png",
     "/images/orc_3DF/orc_00_3dF04.png",
-  ];
+  ] : studioViews(studioId, selectedGridImage);
   const moduleSetTag = preview?.moduleSetTitle
     ? `#${preview.moduleSetTitle.replace(/\s+/g, "")}`
     : null;
+  const viewerImages = preview?.viewerImages?.length ? preview.viewerImages : defaultViewerImages;
+  const image = preview?.representativeImage || viewerImages[0];
+  const renderImage = preview?.renderImage?.trim();
 
   return {
     id: Date.now(),
+    sourceWorkId: character.sourceWorkId,
+    polygonCount,
+    selectedGridImage,
+    selectedModuleSetId: preview?.selectedModuleSetId ?? (studioId === 2 ? "01" : undefined),
+    moduleSession: preview?.moduleSession?.selectedGridImage === selectedGridImage ? preview.moduleSession : undefined,
+    promptSession: preview?.promptSession,
     name: name.trim() || "새 3D 모델링",
     description:
       "AI Studio 풀 워크플로우에서 생성한 3D 모델링 프로젝트입니다.",
     status: "Completed",
     statusColor: "#4ADE80",
     date: new Date().toLocaleDateString("ko-KR"),
-    image: preview?.representativeImage || defaultImage,
-    listImage: preview?.representativeImage || defaultImage,
-    viewerImages: preview?.viewerImages?.length
-      ? preview.viewerImages
-      : defaultViewerImages,
+    image,
+    listImage: image,
+    viewerImages,
     workflowAssets: {
-      renderImage: preview?.renderImage || "/images/Discover_in_orc01.png",
-      renderPrompt: preview?.renderPrompt || "",
+      ...(renderImage ? { renderImage, renderPrompt: preview?.renderPrompt ?? "" } : {}),
       sourceImages: preview?.sourceImages?.length
         ? preview.sourceImages
-        : ["/images/orc/orc_create01.png"],
+        : [studioSource(studioId, selectedGridImage)],
       moduleSetImages: preview?.moduleSetImages?.length
         ? preview.moduleSetImages
-        : [
+        : studioId === 2 ? [
             "/images/orc_3DF/orc_01_3dF01.png",
             "/images/orc_3DF/orc_02_3dF01.png",
             "/images/orc_3DF/orc_03_3dF01.png",
             "/images/orc_3DF/orc_04_3dF01.png",
-          ],
-      finalModelImage: preview?.finalModelImage || "/images/Discover_in_orc04.png",
+          ] : [],
+      finalModelImage: preview?.finalModelImage || viewerImages[0],
     },
-    referenceImages: [
-      "/images/orc_re/orc_re01.png",
-      "/images/orc_re/orc_re02.jpg",
-      "/images/orc_re/orc_re03.jpg",
-      "/images/orc_re/orc_re04.jpg",
-    ],
+    referenceImages: [...character.references],
     tags: [
-      "#오크",
+      character.tag,
       "#3D모델링",
-      `#${moduleSetCount}개모듈세트`,
+      ...(moduleSetCount > 0 ? [`#${moduleSetCount}개모듈세트`] : []),
       `#${Math.round(polygonCount / 1000)}K`,
       ...(moduleSetTag ? [moduleSetTag] : []),
     ],

@@ -873,6 +873,14 @@ html[data-theme="light"] .np-notification-status {
   display: none;
 }
 
+html[data-theme="light"] .np-project-channel.np-product-category-market {
+  color: #8A5700 !important;
+}
+
+html[data-theme="light"] .np-project-channel.np-product-category-art {
+  color: #295A9C !important;
+}
+
 html[data-theme="light"] .np-project-list-card-idle {
   background-color: rgb(255 255 255 / 46%) !important;
 }
@@ -1019,99 +1027,6 @@ html[data-theme="light"] .np-note-text-preview {
   box-shadow:
     0 0 0 1px #D5DAE2,
     0 2px 6px rgb(31 36 44 / 5%) !important;
-}
-
-/* Product-detail media actions stay dark because they sit directly on imagery,
-   while information and commerce controls follow the light surface hierarchy. */
-.np-product-media-action {
-  border-color: rgb(255 255 255 / 16%) !important;
-  background-color: rgb(5 5 5 / 62%) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 2px 7px rgb(0 0 0 / 12%);
-}
-
-.np-product-media-action:hover {
-  border-color: var(--color-brand-primary) !important;
-  background-color: rgb(5 5 5 / 78%) !important;
-  color: var(--color-brand-primary) !important;
-}
-
-.np-product-mobile-media-action {
-  background-color: rgb(5 5 5 / 42%) !important;
-}
-
-.np-product-mobile-media-action:hover {
-  background-color: rgb(5 5 5 / 56%) !important;
-}
-
-.np-product-thumbnail-rail {
-  border-block: 1px solid #1F2329;
-  background-color: #0F1013;
-}
-
-.np-product-gallery-thumbnail {
-  border-color: rgb(255 255 255 / 12%);
-  background-color: #050505;
-  opacity: 0.62;
-  transition:
-    border-color 160ms ease,
-    opacity 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.np-product-gallery-thumbnail:hover {
-  border-color: rgb(255 255 255 / 32%);
-  opacity: 0.88;
-}
-
-.np-product-gallery-thumbnail:focus-visible {
-  outline: 2px solid var(--color-brand-primary);
-  outline-offset: 1px;
-}
-
-.np-product-gallery-thumbnail[data-active="true"] {
-  border-color: var(--color-brand-primary);
-  box-shadow: 0 0 0 1px rgb(224 161 46 / 22%);
-  opacity: 1;
-}
-
-.np-product-gallery-thumbnail-veil {
-  background-color: rgb(0 0 0 / 12%);
-  transition: background-color 160ms ease;
-}
-
-.np-product-gallery-thumbnail[data-active="true"] .np-product-gallery-thumbnail-veil,
-.np-product-gallery-thumbnail:hover .np-product-gallery-thumbnail-veil {
-  background-color: transparent;
-}
-
-html[data-theme="light"] .np-product-thumbnail-rail {
-  border-color: #D5DAE2;
-  background-color: #F7F8FA;
-}
-
-html[data-theme="light"] .np-product-gallery-thumbnail {
-  border-color: #C8CFD8;
-  background-color: #FFFFFF;
-  box-shadow: 0 1px 3px rgb(31 36 44 / 4%);
-}
-
-html[data-theme="light"] .np-product-gallery-thumbnail:hover {
-  border-color: rgb(255 184 61 / 56%);
-}
-
-html[data-theme="light"] .np-product-gallery-thumbnail[data-active="true"] {
-  border-color: var(--color-brand-primary);
-  box-shadow: 0 0 0 1px rgb(255 184 61 / 20%);
-}
-
-html[data-theme="light"] .np-product-gallery-thumbnail-veil {
-  background-color: rgb(255 255 255 / 16%);
-}
-
-html[data-theme="light"] .np-product-media.np-product-carousel-slide {
-  border-color: #181A1F !important;
-  background-color: #0A0B0D !important;
 }
 
 html[data-theme="light"] .np-product-media {
@@ -1783,6 +1698,21 @@ html[data-theme] .np-generated-image-action:hover {
 html[data-theme] .np-generated-image-action-edit:hover {
   color: var(--color-brand-primary) !important;
 }
+html[data-theme] .np-generated-image-action[aria-pressed="true"] {
+  color: var(--color-brand-primary) !important;
+  background-color: rgb(10 11 13 / 82%) !important;
+  border-color: color-mix(in srgb, var(--color-brand-primary) 55%, transparent) !important;
+}
+/* Keep the saved star visible when the other controls fade away. */
+@media (min-width: 768px) and (hover: hover) {
+  .np-generated-image-card:not(:hover, :focus-visible, :has(:focus-visible)) .np-generated-image-actions {
+    background-image: none !important;
+  }
+  .np-generated-image-card:not(:hover, :focus-visible, :has(:focus-visible)) .np-generated-image-action:not([aria-pressed="true"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 html[data-theme] .np-reference-overlay-delete:hover {
   background-color: rgb(127 29 29 / 66%) !important;
   color: #FECACA !important;
@@ -1891,6 +1821,7 @@ html aside button:is([aria-current="page"], [aria-pressed="true"]) {
   --guide-hint-surface: var(--color-surface-secondary);
   --guide-hint-border: color-mix(in srgb, var(--color-brand-primary) 28%, var(--color-border-primary));
   position: absolute;
+  padding-bottom: 3px;
   z-index: 2;
   align-items: center;
   border: 1px solid var(--guide-hint-border);
@@ -1925,6 +1856,21 @@ html aside button:is([aria-current="page"], [aria-pressed="true"]) {
 html[data-theme="light"] .np-guide-hint-action strong { color: #875500; }
 .np-guide-hint-close { display: grid; width: 44px; place-items: center; color: var(--color-text-secondary); }
 .np-guide-hint button:hover { background: var(--color-surface-primary); }
+.np-guide-hint-timer {
+  position: absolute;
+  inset: auto 10px 4px;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--color-border-primary);
+}
+.np-guide-hint-timer > span {
+  display: block;
+  height: 100%;
+  background: var(--color-brand-primary);
+  transform-origin: left center;
+}
 
 /* Mobile navigation: left edge drawer over a blurred, noninteractive page. */
 .np-mobile-drawer { position: fixed; inset: 0; z-index: 240; isolation: isolate; overflow: clip; }

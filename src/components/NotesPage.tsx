@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -22,12 +23,16 @@ import {
   X,
 } from "lucide-react";
 import NoteSidebar from "./NoteSidebar";
+import { studioNoteId, studioImageId } from "../studioCharacters";
+import { StudioRecommendation } from "./StudioRecommendation";
 import ManualGroupDialog from "./ManualGroupDialog";
 import { useStoredIdSet, useStoredState } from "../localStore";
 
 interface NotesPageProps {
   onNavigate: (page: string) => void;
   isPopup?: boolean;
+  workflowOnly?: boolean;
+  workflowSelection?: number[];
   /** 바깥에서 이미 좌우 여백을 준 경우(보드) 모바일에서 여백을 겹쳐 주지 않는다. */
   flushOnMobile?: boolean;
   hideSidebar?: boolean;
@@ -307,6 +312,8 @@ function loadTrashIds() {
 export default function NotesPage({
   onNavigate,
   isPopup,
+  workflowOnly = false,
+  workflowSelection,
   flushOnMobile = false,
   hideSidebar = false,
   showMobileFilters = !isPopup,
@@ -326,7 +333,7 @@ export default function NotesPage({
 }: NotesPageProps) {
   const [notes, setNotes] = useStoredState<NoteItem[]>(STORAGE_KEY, NOTES);
   const [activeNote, setActiveNote] = useState<number | null>(() => hideDetailPanel || isPopup ? null : notes[0]?.id ?? null);
-  const [selectedNotes, setSelectedNotes] = useState<Set<number>>(new Set());
+  const [selectedNotes, setSelectedNotes] = useState(() => new Set<number>(workflowOnly ? workflowSelection : undefined));
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [isManualGroupOpen, setIsManualGroupOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -354,9 +361,10 @@ export default function NotesPage({
     if (boardFilter) setFilter(boardFilter);
   }, [boardFilter]);
 
+  const eligible = useMemo(() => new Set(notes.filter((note) => studioNoteId(note) && !trashIds.has(note.id)).map((note) => note.id)), [notes, trashIds]);
   useEffect(() => {
-    onSelectionChange?.(Array.from(selectedNotes));
-  }, [onSelectionChange, selectedNotes]);
+    onSelectionChange?.([...selectedNotes].filter((id) => !workflowOnly || eligible.has(id)));
+  }, [onSelectionChange, selectedNotes, workflowOnly, eligible]);
 
 
 
@@ -384,6 +392,11 @@ export default function NotesPage({
     });
 
     result = [...result].sort((a, b) => {
+      if (workflowOnly && eligible.has(a.id) !== eligible.has(b.id)) return eligible.has(a.id) ? -1 : 1;
+      if (workflowOnly && sortMode !== "name" && !favoritesFirst) {
+        const rank = Number(studioNoteId(b) === 2) - Number(studioNoteId(a) === 2);
+        if (rank) return rank;
+      }
       if (favoritesFirst && a.starred !== b.starred) {
         return Number(b.starred) - Number(a.starred);
       }
@@ -391,7 +404,7 @@ export default function NotesPage({
       return b.date.localeCompare(a.date);
     });
     return result;
-  }, [favoritesFirst, filter, notes, searchQuery, sortMode, trashIds]);
+  }, [favoritesFirst, filter, notes, searchQuery, sortMode, trashIds, workflowOnly, eligible]);
 
   useEffect(() => {
     const measureTruncatedText = () => {
@@ -452,7 +465,8 @@ export default function NotesPage({
   };
 
   const selectNote = (id: number, additive = false) => {
-    if (additive) {
+    if (workflowOnly && !eligible.has(id)) return;
+    if (workflowOnly || additive) {
       setSelectedNotes((prev) => {
         const next = new Set(prev);
         if (next.has(id)) next.delete(id);
@@ -621,7 +635,7 @@ export default function NotesPage({
   const selectedCount = selectedNotes.size;
   const groupedNoteIds = new Set(aiGroups.flatMap((group) => group.noteIds));
   const selectionHasGroupedNotes = Array.from(selectedNotes).some((id) => groupedNoteIds.has(id));
-  const visibleAIGroups = filter === "trash"
+  const visibleAIGroups = workflowOnly || filter === "trash"
     ? []
     : aiGroups
         .map((group) => ({
@@ -654,12 +668,12 @@ export default function NotesPage({
 
       <main
         className={`relative flex-1 bg-bg-dark ${
-          isPopup
+          workflowOnly ? "flex min-h-0 min-w-0 flex-col overflow-hidden px-3 pt-3 sm:px-6 sm:pt-4" : isPopup
             ? `flex min-h-0 flex-col overflow-hidden pb-6 ${flushOnMobile ? "px-0 pt-1 sm:px-6 sm:pt-4" : "px-6 pt-4"}`
             : "overflow-y-auto px-4 py-6 sm:px-6 2xl:px-8 min-[2200px]:px-10"
         }`}
       >
-        <div className="mx-auto flex h-full w-full max-w-[2400px] flex-col gap-6">
+        <div className={`mx-auto flex h-full w-full max-w-[2400px] flex-col ${workflowOnly ? "gap-3" : "gap-6"}`}>
           {showMobileFilters && (
             <div className="-mb-3 flex gap-2 overflow-x-auto pb-1 scrollbar-hide lg:hidden" aria-label="노트 보기">
               {[
@@ -710,14 +724,14 @@ export default function NotesPage({
               </button>
             )}
 
-            <button
+            {!workflowOnly && <button
               onClick={openCreateNote}
               className="np-light-brand-action flex h-12 w-12 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-primary/35 bg-brand-primary/10 px-0 text-[14px] font-medium text-brand-primary transition hover:border-brand-primary/60 hover:bg-brand-primary/15 sm:w-auto sm:px-4"
               aria-label="노트 추가"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">노트 추가</span>
-            </button>
+            </button>}
             {onCreateManualGroup && !onAcceptSelection && !onSelectNote && (
               <button
                 type="button"
@@ -807,10 +821,12 @@ export default function NotesPage({
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 px-1 text-[13px] text-neutral-400 sm:flex">
+          {workflowOnly ? <p id="workflow-note-help" className="text-[14px] leading-6 text-text-secondary">
+            노트를 선택하면 내용과 작업에 사용할 수 있는 이미지를 가져옵니다.
+          </p> : <div className="hidden items-center gap-2 px-1 text-[13px] text-neutral-400 sm:flex">
             <CheckSquare className="h-4 w-4 text-neutral-400" />
             Ctrl 또는 Cmd를 누른 채 클릭하면 여러 노트를 선택할 수 있습니다.
-          </div>
+          </div>}
 
           <div className={isPopup ? "min-h-0 flex-1 overflow-hidden" : ""}>
             <div
@@ -879,7 +895,7 @@ export default function NotesPage({
                               }`}
                             >
                               <img
-                                src={note.images[0]}
+                                loading="lazy" {...responsiveImage(note.images[0], "144px")}
                                 alt=""
                                 className="h-12 w-12 shrink-0 rounded-md object-cover"
                                 referrerPolicy="no-referrer"
@@ -916,6 +932,23 @@ export default function NotesPage({
               >
                 {displayedNotes.map((note) => {
                   const isSelected = selectedNotes.has(note.id);
+                  if (workflowOnly) {
+                    const allowed = eligible.has(note.id);
+                    const image = note.images.find(image => studioImageId(image)) || note.images[0];
+                    return <button key={note.id} type="button" disabled={!allowed} aria-pressed={isSelected && allowed}
+                      aria-describedby="workflow-note-help" onClick={() => selectNote(note.id)}
+                      className={`flex min-w-0 gap-3 rounded-lg border bg-surface-primary p-3 text-left hover:border-brand-primary ${viewMode === "grid" ? "md:flex-col" : ""} ${isSelected && allowed ? "border-brand-primary ring-1 ring-brand-primary" : "border-border-primary"}`}>
+                      {image && <span className={`relative block h-20 w-20 shrink-0 ${viewMode === "grid" ? "md:h-32 md:w-full" : ""}`}>
+                        <img loading="lazy" {...responsiveImage(image, allowed && viewMode === "grid" ? "(min-width: 768px) 300px, 80px" : "80px")} alt="" className="h-full w-full rounded-md bg-surface-secondary object-contain" />
+                        {allowed && studioImageId(image) === 2 && <StudioRecommendation />}
+                      </span>}
+                      <span className="min-w-0 max-w-full">
+                        <span className="block truncate text-[16px] font-semibold leading-6">{note.title}</span>
+                        <span className="my-1 line-clamp-2 text-[14px] leading-6 text-text-secondary">{note.desc}</span>
+                        <span className={`block text-[12px] leading-[18px] ${allowed ? "text-brand-primary" : "text-text-tertiary"}`}>{!allowed ? "선택 불가" : isSelected ? "선택됨" : "선택 가능"}</span>
+                      </span>
+                    </button>;
+                  }
                   const isTextExpanded = expandedTextNoteId === note.id;
                   const areImagesExpanded = expandedImagesNoteId === note.id;
                   const hasLongText = note.desc.length > 48;
@@ -1017,7 +1050,7 @@ export default function NotesPage({
                             >
                               <img
                                 referrerPolicy="no-referrer"
-                                src={img}
+                                loading="lazy" {...responsiveImage(img, "256px")}
                                 alt={note.title}
                                 className="h-full w-full object-cover"
                               />
@@ -1059,7 +1092,7 @@ export default function NotesPage({
                                     <img
                                       key={`${image}-mobile-${index}`}
                                       referrerPolicy="no-referrer"
-                                      src={image}
+                                      loading="lazy" {...responsiveImage(image, "256px")}
                                       alt={`${note.title} 추가 레퍼런스 ${index + 4}`}
                                       className="aspect-[4/3] w-full rounded-md border border-[#1F2329] object-cover"
                                     />
@@ -1073,7 +1106,7 @@ export default function NotesPage({
                                 <img
                                   key={`${image}-desktop-extra-${index}`}
                                   referrerPolicy="no-referrer"
-                                  src={image}
+                                  loading="lazy" {...responsiveImage(image, "256px")}
                                   alt={`${note.title} 추가 레퍼런스 ${index + 4}`}
                                   className="h-[90px] w-[90px] shrink-0 rounded-md object-cover shadow-[0_12px_26px_rgba(0,0,0,0.55)]"
                                 />
@@ -1221,7 +1254,7 @@ export default function NotesPage({
                     <img
                       key={`${img}-${index}`}
                       referrerPolicy="no-referrer"
-                      src={img}
+                      loading="lazy" {...responsiveImage(img, "100vw")}
                       alt={`${activeNoteData.title} image ${index + 1}`}
                       className="aspect-[4/3] w-full rounded-lg object-cover"
                     />
@@ -1247,7 +1280,7 @@ export default function NotesPage({
                 >
                   <img
                     referrerPolicy="no-referrer"
-                    src={activeNoteData.images[1] || activeNoteData.images[0]}
+                    loading="lazy" {...responsiveImage(activeNoteData.images[1] || activeNoteData.images[0], "512px")}
                     alt="project"
                     className="h-[60px] w-[60px] rounded-lg object-cover"
                   />

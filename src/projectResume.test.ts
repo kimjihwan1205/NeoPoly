@@ -30,8 +30,10 @@ test("every default project has a Korean stage label and its own prompt and refe
   }
 });
 
-test("only the project with prepared stage results is shown without a sample notice", () => {
-  assert.deepEqual(DEFAULT_PROJECTS.filter(hasPreparedResults).map((project) => project.id), [2]);
+test("all six prepared models and their saved copies can resume without unlocking unrelated projects", () => {
+  assert.deepEqual(DEFAULT_PROJECTS.filter(hasPreparedResults).map((project) => project.id), [1, 2, 3, 4, 5, 6]);
+  assert.equal(hasPreparedResults({ id: 101, name: "사용자 이름", status: "Completed", sourceWorkId: "rhino-demo" }), true);
+  assert.equal(hasPreparedResults({ id: 102, name: "오크", status: "Completed" }), false);
 });
 
 test("the resumed project survives a reload and can be cleared", () => {

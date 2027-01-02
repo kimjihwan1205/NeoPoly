@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import {
   getModelingPreviousTarget,
   MODULES,
-  VIEWPORT_MODES,
+  STUDIO_MODEL_ID,
 } from "./ModelingGenerationPage";
+import { previewFile, VIEWER_MODES } from "./ArtworkViewer";
 
 assert.deepEqual(
   MODULES.map(({ label, itemNumber }) => ({ label, itemNumber })),
@@ -24,6 +25,7 @@ assert.equal(getModelingPreviousTarget("generate"), "turnaround");
 
 console.log("모델링 생성 첫 단계에서 이전 워크플로우로 돌아갑니다.");
 
-assert.deepEqual(VIEWPORT_MODES, ["PBR", "Textured", "Clay", "Wireframe"]);
+assert.equal(previewFile(STUDIO_MODEL_ID), "/models/orc/preview.glb");
+assert.deepEqual(Object.keys(VIEWER_MODES), ["render", "clay", "baseColor", "normal", "wire"]);
 
-console.log("3D 뷰포트에는 실제 사용하는 표시 모드만 노출됩니다.");
+console.log("AI Studio에서 디스커버의 오크 모델과 렌더 모드를 사용합니다.");

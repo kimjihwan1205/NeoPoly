@@ -1,35 +1,49 @@
+import { responsiveImage } from "../responsiveImage";
+import ProjectViewer, { projectModelId } from "./ProjectViewer";
+import { DraftCard } from "./DemoTools";
+import { isOrcProject, restoreProjectStage, useMobileMode } from "../demoMode";
+import { studioCharacter, studioImageId, studioProjectId } from "../studioCharacters";
+import { studioModelRows } from "../studioModelInfo";
+import { getResumeTarget, type ResumedProject } from "../projectResume";
+import type { TurnaroundModuleSession } from "../turnaroundModuleSession";
+import { openPublication, projectPublication, usePublication } from "../publication";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Box,
   CheckCircle2,
   ChevronRight,
+  Clock3,
   Copy,
   Download,
+  FolderInput,
+  FolderOpen,
   Grid3X3,
   Image as ImageIcon,
-  Info,
   Layers,
-  Maximize2,
   MoreHorizontal,
   Paintbrush,
   Palette,
   PenLine,
   Pin,
   Plus,
-  Rotate3D,
   RotateCcw,
   Share2,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { motion } from "motion/react";
-import NewProjectModal from "./NewProjectModal";
+import NewProjectModal, { projectLinkImages } from "./NewProjectModal";
 import { PROJECT_STORAGE_KEY } from "../workflowState";
-import { writeJSON } from "../localStore";
+import { readJSON, useStoredState, writeJSON } from "../localStore";
+import { PROJECT_FOLDERS_KEY, STARTER_FOLDERS, deleteProjectFolder, filterProjectsByFolder, initialFolderLayout, moveProjects, type ProjectFolder } from "../projectFolders";
+import { ProjectFolderControls, ProjectFolderDialog, type FolderAction, type FolderChange } from "./ProjectFolderControls";
 
 interface ProjectPageProps {
   onNavigate?: (page: string) => void;
   selectedProjectId?: number;
+  onResumeProject?: (project: ResumedProject | null) => void;
+  onViewProduct?: (id: number) => void;
 }
 
 export type Project = {
@@ -47,6 +61,20 @@ export type Project = {
   viewerImages?: string[];
   referenceImages?: string[];
   pinned?: boolean;
+  folderId?: string;
+  polygonCount?: number;
+  sourceWorkId?: string;
+  selectedGridImage?: number;
+  selectedModuleSetId?: string;
+  moduleSession?: TurnaroundModuleSession;
+  promptSession?: object;
+  workflowAssets?: {
+    renderImage?: string;
+    renderPrompt?: string;
+    sourceImages: string[];
+    moduleSetImages: string[];
+    finalModelImage: string;
+  };
 };
 
 const DELETED_PROJECTS_STORAGE_KEY = "neopoly_deleted_project_ids";
@@ -162,30 +190,17 @@ export const DEFAULT_PROJECTS: Project[] = [
 ];
 
 const WORKFLOW_STEPS = [
-  { title: "Concept", label: "컨셉", icon: ImageIcon, page: "full_workflow" },
-  { title: "Image Gen", label: "이미지 생성", icon: Sparkles, page: "full_workflow" },
-  { title: "Turnaround", label: "턴어라운드", icon: RotateCcw, page: "turnaround" },
-  { title: "Modular", label: "모듈화", icon: Grid3X3, page: "turnaround" },
-  { title: "Modeling", label: "모델링", icon: Box, page: "modeling_generation" },
-  { title: "Polish", label: "폴리시", icon: Sparkles, page: "modeling_generation" },
-  { title: "Remesh", label: "리메시", icon: Layers, page: "modeling_generation" },
-  { title: "Texture", label: "텍스처", icon: Paintbrush, page: "modeling_generation" },
-  { title: "Material", label: "재질", icon: Palette, page: "modeling_generation" },
-  { title: "Finish", label: "완료", icon: CheckCircle2, page: "modeling_generation" },
+  { title: "Concept", icon: ImageIcon, page: "full_workflow" },
+  { title: "Image Gen", icon: Sparkles, page: "full_workflow" },
+  { title: "Turnaround", icon: RotateCcw, page: "turnaround" },
+  { title: "Modular", icon: Grid3X3, page: "turnaround" },
+  { title: "Modeling", icon: Box, page: "modeling_generation" },
+  { title: "Polish", icon: Sparkles, page: "modeling_generation" },
+  { title: "Remesh", icon: Layers, page: "modeling_generation" },
+  { title: "Texture", icon: Paintbrush, page: "modeling_generation" },
+  { title: "Material", icon: Palette, page: "modeling_generation" },
+  { title: "Finish", icon: CheckCircle2, page: "modeling_generation" },
 ];
-
-const NOTE_PREVIEWS: Record<number, string> = {
-  1: "/images/work_%201.png",
-  4: "/images/orc/orc_2D_front.png",
-  5: "/images/work_%2013.png",
-};
-
-const REFERENCE_PREVIEWS: Record<number, string> = {
-  1: "/images/orc/orc_render_reference.png",
-  2: "/images/orc/orc_2D_front.png",
-  3: "/images/orc/orc_default_item01.png",
-  4: "/images/work_%2016.png",
-};
 
 function today() {
   return new Date().toLocaleDateString("ko-KR", {
@@ -195,37 +210,32 @@ function today() {
   });
 }
 
+function mergeProjects(saved: Project[], deletedIds: number[]) {
+  const deleted = new Set(deletedIds);
+  const defaults = DEFAULT_PROJECTS.filter(p => !deleted.has(p.id))
+    .map(p => ({ ...p, ...saved.find(item => item.id === p.id) }));
+  const local = saved.filter(p => !deleted.has(p.id) && !DEFAULT_PROJECTS.some(d => d.id === p.id));
+  return local.length || defaults.length ? [...local, ...defaults] : DEFAULT_PROJECTS;
+}
+
 export function loadProjects() {
-  try {
-    const deletedIds = new Set<number>(
-      JSON.parse(localStorage.getItem(DELETED_PROJECTS_STORAGE_KEY) || "[]") as number[],
-    );
-    const availableDefaults = DEFAULT_PROJECTS.filter(
-      (project) => !deletedIds.has(project.id),
-    );
-    const saved = localStorage.getItem(PROJECT_STORAGE_KEY);
-    if (!saved) return availableDefaults.length > 0 ? availableDefaults : DEFAULT_PROJECTS;
-    const parsed = JSON.parse(saved) as Project[];
-    if (!Array.isArray(parsed)) return availableDefaults.length > 0 ? availableDefaults : DEFAULT_PROJECTS;
+  return mergeProjects(readJSON<Project[]>(PROJECT_STORAGE_KEY, []), readJSON<number[]>(DELETED_PROJECTS_STORAGE_KEY, []));
+}
 
-    const mergedDefaults = availableDefaults.map((defaultProject) => {
-      const savedProject = parsed.find((project) => project.id === defaultProject.id);
-      return savedProject
-        ? {
-            ...defaultProject,
-            ...savedProject,
-          }
-        : defaultProject;
-    });
-    const defaultIds = new Set(DEFAULT_PROJECTS.map((project) => project.id));
-    const generatedProjects = parsed.filter(
-      (project) => !defaultIds.has(project.id),
-    );
-
-    return [...generatedProjects, ...mergedDefaults];
-  } catch {
-    return DEFAULT_PROJECTS;
-  }
+function ProjectChannelBadge({ listing }: { listing: ReturnType<typeof projectPublication> }) {
+  if (!listing) return null;
+  const art = listing.channel === "art";
+  const reviewing = listing.state === "review";
+  return (
+    <span
+      className={`np-project-channel inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-medium leading-[18px] ${
+        art ? "np-product-category-art bg-[#4C88D9]/15" : "np-product-category-market bg-brand-primary/15"
+      }`}
+    >
+      {reviewing && <Clock3 size={12} aria-hidden="true" />}
+      {art ? "아트" : "마켓"}{reviewing && " 심사 중"}
+    </span>
+  );
 }
 
 function StatusDot({ color }: { color: string }) {
@@ -255,23 +265,42 @@ function EmptyProjectImage({ compact = false }: { compact?: boolean }) {
 export default function ProjectPage({
   onNavigate,
   selectedProjectId,
+  onResumeProject,
+  onViewProduct,
 }: ProjectPageProps) {
-  const [projects, setProjects] = useState<Project[]>(loadProjects);
-  const [activeProject, setActiveProject] = useState(() => {
-    const loadedProjects = loadProjects();
-    const storedId = Number(
-      localStorage.getItem("neopoly_selected_project_id"),
-    );
-    return loadedProjects.some((project) => project.id === storedId)
-      ? storedId
-      : loadedProjects[0].id;
+  const mobile = useMobileMode();
+  const publication = usePublication();
+  const [savedProjects, storeProjects] = useStoredState<Project[]>(PROJECT_STORAGE_KEY, []);
+  const [deletedIds, storeDeleted] = useStoredState<number[]>(DELETED_PROJECTS_STORAGE_KEY, []);
+  const [storedFolders, storeFolders] = useStoredState<ProjectFolder[] | null>(PROJECT_FOLDERS_KEY, null);
+  const folders = Array.isArray(storedFolders) ? storedFolders : STARTER_FOLDERS;
+  const projects = useMemo(() => {
+    const list = mergeProjects(savedProjects, deletedIds);
+    return storedFolders === null ? initialFolderLayout(list) : list;
+  }, [savedProjects, deletedIds, storedFolders]);
+  const [folderAction, setFolderAction] = useState<FolderAction | null>(null);
+  const [chosenId, setActiveProject] = useState(() => selectedProjectId ?? readJSON("neopoly_selected_project_id", 0));
+  const [filter, setFilter] = useState(() => {
+    if (selectedProjectId !== undefined) return "all";
+    const last = readJSON<string>("neopoly_selected_project_folder", "all");
+    // A newly saved workflow can set a different project while this page is closed.
+    return filterProjectsByFolder(projects, last, folders).some(p => p.id === chosenId) ? last : "all";
   });
-  const [activeStep, setActiveStep] = useState("Modeling");
+  const current = folders.some(f => f.id === filter) || filter === "unfiled" ? filter : "all";
+  const currentFolder = folders.find(f => f.id === current);
+  const orderedProjects = useMemo(
+    () => filterProjectsByFolder(projects, current, folders)
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
+    [projects, current, folders],
+  );
+  const activeProjData = orderedProjects.find(p => p.id === chosenId) ?? orderedProjects[0] ?? projects[0];
+  const activeProject = activeProjData.id;
+  const setProjects = (update: (previous: Project[]) => Project[]) =>
+    storeProjects(previous => update(mergeProjects(previous, deletedIds)));
+
   const [infoTab, setInfoTab] = useState<"modeling" | "texture" | "rigging">(
     "modeling",
   );
-  const [selectedThumb, setSelectedThumb] = useState(0);
-  const [isViewerPreviewOpen, setIsViewerPreviewOpen] = useState(false);
   const [referencePreviewImage, setReferencePreviewImage] = useState<string | null>(null);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -280,22 +309,49 @@ export default function ProjectPage({
   const [openProjectMenuId, setOpenProjectMenuId] = useState<number | null>(null);
   const [pendingDeleteProjectId, setPendingDeleteProjectId] = useState<number | null>(null);
   const boardScrollRef = useRef<HTMLDivElement>(null);
+  const selectedProjectTab = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    writeJSON(PROJECT_STORAGE_KEY, projects);
-  }, [projects]);
+    const tab = selectedProjectTab.current;
+    const strip = tab?.parentElement;
+    if (!tab || !strip) return;
+    // Keep the selected channel clear of the right-hand scroll hint.
+    const observer = new ResizeObserver(() => {
+      if (!strip.clientWidth) return;
+      const left = tab.offsetLeft - strip.scrollLeft;
+      const available = strip.clientWidth - parseFloat(getComputedStyle(strip).paddingRight);
+      if (left < 0 || left + tab.offsetWidth > available) {
+        strip.scrollLeft = tab.offsetLeft - (available - tab.offsetWidth) / 2;
+      }
+    });
+    observer.observe(tab);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [activeProject, current, orderedProjects.length]);
 
   useEffect(() => {
-    setSelectedThumb(0);
+    // Persist the initial layout once for existing saves as well as new libraries.
+    // An empty folder list is an intentional user choice on later visits.
+    if (storedFolders === null && storeProjects(projects)) storeFolders(STARTER_FOLDERS);
+  }, [projects, storedFolders, storeProjects, storeFolders]);
+
+  useEffect(() => {
+    if (!orderedProjects.length) return;
+    writeJSON("neopoly_selected_project_id", activeProject);
+    writeJSON("neopoly_selected_project_folder", current);
+  }, [activeProject, current, orderedProjects.length]);
+
+  useEffect(() => {
     setReferencePreviewImage(null);
+    setRenaming(false);
   }, [activeProject]);
 
   useEffect(() => {
-    if (!selectedProjectId) return;
-    if (projects.some((project) => project.id === selectedProjectId)) {
+    if (selectedProjectId !== undefined) {
+      setFilter("all");
       setActiveProject(selectedProjectId);
     }
-  }, [projects, selectedProjectId]);
+  }, [selectedProjectId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -323,36 +379,74 @@ export default function ProjectPage({
     };
   }, [openProjectMenuId]);
 
-  const orderedProjects = useMemo(
-    () => [...projects].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))),
-    [projects],
-  );
+  const selectFolder = (id: string, preferredId = activeProject, list = projects, available = folders) => {
+    const entries = filterProjectsByFolder(list, id, available);
+    const preferred = entries.find(p => p.id === preferredId) ?? entries.find(p => p.pinned) ?? entries[0];
+    if (preferred) setActiveProject(preferred.id);
+    setFilter(id);
+    setOpenProjectMenuId(null);
+  };
 
-  const activeProjData =
-    projects.find((project) => project.id === activeProject) || projects[0];
+  const saveFolder = (change: FolderChange): boolean => {
+    if (change.type === "delete") {
+      const result = deleteProjectFolder(folders, projects, change.id);
+      if (!storeProjects(result.projects)) return false;
+      if (!storeFolders(result.folders)) {
+        storeProjects(projects);
+        return false;
+      }
+      if (current === change.id) selectFolder("unfiled", activeProject, result.projects, result.folders);
+      setToast("폴더를 삭제했습니다. 프로젝트는 미분류에 남아 있어요.");
+      return true;
+    }
+    if (change.type === "rename") {
+      if (!storeFolders(folders.map(f => f.id === change.id ? { ...f, name: change.name } : f))) return false;
+      setToast("폴더 이름을 변경했습니다.");
+      return true;
+    }
+    const id = change.type === "create" ? `group-${Date.now()}` : change.id;
+    const next = change.type === "create" ? [...folders, {id, name: change.name}] : folders;
+    if (id !== "unfiled" && !next.some(f => f.id === id)) return false;
+    if (change.type === "create" && !storeFolders(next)) return false;
+    const moved = moveProjects(projects, change.ids, id);
+    if (change.ids.length && !storeProjects(moved)) {
+      if (change.type === "create") storeFolders(folders);
+      return false;
+    }
+    selectFolder(id, change.ids.includes(activeProject) ? activeProject : change.ids[0], moved, next);
+    setToast(change.type === "create" ? "새 폴더를 만들었습니다." : `프로젝트 ${change.ids.length}개를 이동했습니다.`);
+    return true;
+  };
+
+  const folderControls = { projects, folders, current, select: (id: string) => selectFolder(id), open: setFolderAction };
+  const studioId = studioProjectId(activeProjData);
+  const canPublish = isOrcProject(activeProjData);
+  const activeStep = activeProjData.status === "Completed" ? "Finish" : activeProjData.status;
+  const viewId = projectModelId(activeProjData);
+  const listing = projectPublication(activeProject, publication);
+  const resume = (stage: string) => {
+    const target = getResumeTarget(stage);
+    if (!studioId || (mobile && target.page === "modeling_generation")) return;
+    restoreProjectStage(activeProjData, stage);
+    onResumeProject?.({
+      id: activeProjData.id, name: activeProjData.name, studioId, hasOwnResults: true,
+      modelingStep: target.page === "modeling_generation" ? target.step : "generate",
+    });
+    onNavigate?.(target.page);
+  };
   const pendingDeleteProject = projects.find(
     (project) => project.id === pendingDeleteProjectId,
   );
 
-  const linkedImages = useMemo(() => {
-    const noteImages =
-      activeProjData?.linkedNoteIds?.map((id) => NOTE_PREVIEWS[id]).filter(Boolean) || [];
-    const referenceImages =
-      activeProjData?.linkedReferenceIds
-        ?.map((id) => REFERENCE_PREVIEWS[id])
-        .filter(Boolean) || [];
-    return Array.from(new Set([...noteImages, ...referenceImages]));
-  }, [activeProjData]);
+  const linkedImages = projectLinkImages(activeProjData.linkedNoteIds, activeProjData.linkedReferenceIds);
 
-  const hasProjectImage = Boolean(activeProjData?.image);
   const thumbs = useMemo(() => {
-    if (!activeProjData?.image) return [];
-    return Array.from(new Set([activeProjData.image, ...(activeProjData.viewerImages || [])].filter(Boolean)));
+    const sources = [activeProjData.image, ...(activeProjData.viewerImages ?? [])];
+    return [...new Set(sources.filter((src): src is string => !!src))];
   }, [activeProjData]);
 
   const projectReferenceImages = activeProjData.referenceImages || [];
   const boardImages = projectReferenceImages.length > 0 ? projectReferenceImages : linkedImages.length > 0 ? linkedImages : thumbs;
-  const viewerImage = hasProjectImage ? thumbs[selectedThumb] || activeProjData.image : "";
 
   const handleCreateProject = (
     name: string,
@@ -360,14 +454,19 @@ export default function ProjectPage({
     description?: string,
     links?: { noteIds: number[]; referenceIds: number[] },
   ) => {
+    const linked = projectLinkImages(links?.noteIds, links?.referenceIds);
+    const source = studioImageId(linked[0]);
     const next: Project = {
       id: Date.now(),
+      folderId: currentFolder?.id,
       name,
       description: description || "새 제작 워크플로우를 시작했습니다.",
       status: template === "blank" ? "Concept" : "Image Gen",
       statusColor: template === "prop" ? COLORS.purple : COLORS.gold,
       date: today(),
-      image: "",
+      image: linked[0] ?? "",
+      referenceImages: linked,
+      sourceWorkId: source ? studioCharacter(source).sourceWorkId : undefined,
       linkedNoteIds: links?.noteIds || [],
       linkedReferenceIds: links?.referenceIds || [],
       tags:
@@ -377,9 +476,8 @@ export default function ProjectPage({
             ? ["#컨셉", "#아이디어"]
             : ["#캐릭터", "#워크플로우", "#모델링"],
     };
-    setProjects((prev) => [next, ...prev]);
+    if (!setProjects((prev) => [next, ...prev])) return;
     setActiveProject(next.id);
-    setActiveStep("Concept");
     setToast("새 프로젝트가 추가되었습니다.");
   };
 
@@ -433,30 +531,47 @@ export default function ProjectPage({
     }
 
     const remainingProjects = projects.filter((project) => project.id !== projectId);
-    setProjects(remainingProjects);
-    if (activeProject === projectId) {
-      const nextProject = [...remainingProjects].sort(
-        (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)),
-      )[0];
-      setActiveProject(nextProject.id);
+    if (!storeProjects(remainingProjects)) return;
+    if (DEFAULT_PROJECTS.some(project => project.id === projectId)) {
+      if (!storeDeleted(prev => Array.from(new Set([...prev, projectId])))) return;
     }
-
-    if (DEFAULT_PROJECTS.some((project) => project.id === projectId)) {
-      try {
-        const deletedIds = new Set<number>(
-          JSON.parse(localStorage.getItem(DELETED_PROJECTS_STORAGE_KEY) || "[]") as number[],
-        );
-        deletedIds.add(projectId);
-        localStorage.setItem(DELETED_PROJECTS_STORAGE_KEY, JSON.stringify([...deletedIds]));
-      } catch {
-        // The current session still reflects the deletion if storage is unavailable.
-      }
-    }
+    if (activeProject === projectId) selectFolder(current, activeProject, remainingProjects);
 
     setPendingDeleteProjectId(null);
     setOpenProjectMenuId(null);
     setToast("프로젝트를 삭제했습니다.");
   };
+
+  const inReview = listing?.state === "review";
+  const publicationControls = (listing || !mobile) && (
+    <div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-[14px] leading-6 md:mt-1 md:border-t md:border-border-primary md:pt-3">
+      {listing ? (
+        <>
+          <span role="status" className="mr-auto inline-flex items-center gap-1.5 text-text-secondary">
+            <ProjectChannelBadge listing={listing} />
+            {!inReview && "등록된 작품"}
+          </span>
+          <button
+            type="button"
+            className="inline-flex h-11 items-center gap-1 rounded-lg border border-border-primary bg-surface-secondary px-2.5 font-medium text-text-primary transition hover:border-brand-primary md:h-9"
+            onClick={() => listing.state === "review" ? onNavigate?.("uploads") : onViewProduct?.(listing.assetId)}
+          >
+            {inReview ? "심사 상태 확인" : "작품 상세 보기"}
+            <ArrowUpRight size={16} />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          disabled={!canPublish || !!publication}
+          className="h-9 rounded-lg bg-brand-primary px-4 font-semibold text-black transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-35"
+          onClick={() => openPublication(activeProject)}
+        >
+          작품 등록
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -465,23 +580,20 @@ export default function ProjectPage({
       <aside
         className="np-primary-sidebar-surface sticky top-[76px] hidden h-[calc(100dvh-76px)] w-[350px] shrink-0 overflow-y-auto border-r border-[#181A1F] bg-bg-dark px-5 py-6 lg:block"
       >
-        <div className="mb-6">
-          <h2 className="np-primary-sidebar-title mb-5 text-[#F5F5F5]">
-            내 프로젝트
-          </h2>
-          <button
-            onClick={() => setIsNewProjectModalOpen(true)}
-            className="np-light-brand-action flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#3A404F]/60 bg-[#15161A] py-3 text-[15px] font-medium text-brand-primary transition hover:border-brand-primary/50 hover:bg-[#22252B]"
-          >
-            <Plus className="h-[18px] w-[18px]" />
-            새 프로젝트
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="np-primary-sidebar-title text-text-primary">내 프로젝트</h2>
+          <button type="button" onClick={() => setIsNewProjectModalOpen(true)}
+            className="np-light-brand-action flex h-10 items-center gap-1.5 rounded-lg border border-border-primary bg-surface-primary px-3 text-[14px] font-semibold text-brand-primary hover:bg-surface-secondary">
+            <Plus size={16} />새 프로젝트
           </button>
         </div>
+        <ProjectFolderControls {...folderControls} />
 
-        <div className="flex flex-col gap-3 pb-2">
+        <div className="flex flex-col gap-3 pb-20">
           {orderedProjects.map((project) => {
             const active = project.id === activeProject;
             const sidebarImage = project.listImage || project.image;
+            const folder = current === "all" && folders.find(f => f.id === project.folderId);
             return (
               <div
                 key={project.id}
@@ -512,22 +624,26 @@ export default function ProjectPage({
                 />
                 <div className="relative z-10 min-w-0 flex-1 pl-6 pr-[100px]">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <div className="np-project-list-title truncate text-[18px] font-semibold text-[#F5F5F5]">
+                    <div className="np-project-list-title truncate text-[16px] font-semibold leading-6 text-[#F5F5F5]">
                       {project.name}
                     </div>
                     {project.pinned && (
                       <Pin className="h-3.5 w-3.5 shrink-0 fill-brand-primary text-brand-primary" />
                     )}
+                    <ProjectChannelBadge listing={projectPublication(project.id, publication)} />
                   </div>
-                  <div
-                    className="mt-1.5 flex items-center gap-1.5 text-[14px] font-medium"
-                    style={{ color: project.statusColor }}
-                  >
-                    <StatusDot color={project.statusColor} />
-                    {project.status}
-                  </div>
-                  <div className="mt-2 text-[14px] text-neutral-400">
+                  {project.status !== "Art" && (
+                    <div
+                      className="mt-1.5 flex items-center gap-1.5 text-[14px] font-medium"
+                      style={{ color: project.statusColor }}
+                    >
+                      <StatusDot color={project.statusColor} />
+                      {project.status}
+                    </div>
+                  )}
+                  <div className="mt-2 truncate text-[12px] leading-[18px] text-neutral-400">
                     {project.date}
+                    {folder && <> · {folder.name}</>}
                   </div>
                 </div>
                 <div
@@ -542,7 +658,7 @@ export default function ProjectPage({
                   {sidebarImage ? (
                     <img
                       referrerPolicy="no-referrer"
-                      src={sidebarImage}
+                      loading="lazy" {...responsiveImage(sidebarImage, "140px")}
                       alt={project.name}
                       className={`np-project-list-image h-full w-full object-cover transition ${
                         active
@@ -595,6 +711,11 @@ export default function ProjectPage({
                       <Pin className={`h-4 w-4 ${project.pinned ? "fill-brand-primary text-brand-primary" : ""}`} />
                       {project.pinned ? "고정 해제" : "상단에 고정"}
                     </button>
+                    <button type="button" role="menuitem"
+                      onClick={() => { setOpenProjectMenuId(null); setFolderAction({ type: "move", ids: [project.id] }); }}
+                      className="flex h-10 w-full items-center gap-2.5 rounded-md px-3 text-[14px] font-medium text-text-secondary hover:bg-surface-secondary">
+                      <FolderInput size={16} />폴더 이동
+                    </button>
                     <div className="my-1 border-t border-border-soft" />
                     <button
                       type="button"
@@ -620,20 +741,24 @@ export default function ProjectPage({
       <main
         className="h-[calc(100dvh-60px)] min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:h-[calc(100dvh-76px)] 2xl:px-8 min-[2200px]:px-10"
       >
+        <div className="lg:hidden"><ProjectFolderControls {...folderControls} mobile /></div>
         <div className="relative mb-4 lg:hidden">
-          <div className="flex snap-x gap-2 overflow-x-auto pb-1 pr-10 scrollbar-hide" aria-label="프로젝트 선택">
+          <div className="relative flex snap-x scroll-pr-10 gap-2 overflow-x-auto pb-1 pr-10 scrollbar-hide" aria-label="프로젝트 선택">
             {orderedProjects.map((project) => (
               <button
                 key={`mobile-${project.id}`}
+                ref={project.id === activeProject ? selectedProjectTab : null}
                 type="button"
+                aria-pressed={project.id === activeProject}
                 onClick={() => setActiveProject(project.id)}
-                className={`h-11 shrink-0 snap-start rounded-lg border px-4 text-[14px] font-medium transition ${
+                className={`inline-flex h-11 max-w-full shrink-0 snap-center items-center gap-1.5 rounded-lg border px-3 text-[14px] font-medium transition ${
                   project.id === activeProject
-                    ? "border-brand-primary/60 bg-brand-primary/10 text-brand-primary"
+                    ? "np-light-brand-action border-brand-primary/60 bg-brand-primary/10 text-brand-primary"
                     : "border-[#242832] bg-[#111317] text-neutral-300"
                 }`}
               >
-                {project.name}
+                <span className="truncate">{project.name}</span>
+                <ProjectChannelBadge listing={projectPublication(project.id, publication)} />
               </button>
             ))}
             <button
@@ -645,18 +770,36 @@ export default function ProjectPage({
               새 프로젝트
             </button>
           </div>
-          <div className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-[#050505] via-[#050505]/90 to-transparent pr-1" aria-hidden="true">
+          <div className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-bg-dark via-bg-dark/90 to-transparent pr-1" aria-hidden="true">
             <ChevronRight className="h-4 w-4 text-brand-primary" />
           </div>
         </div>
-        <div className="w-full space-y-2">
-          <section className="overflow-hidden rounded-lg border border-[#181A1F]/80 bg-[#111317]">
-            <div className="grid min-h-[140px] grid-cols-1 xl:grid-cols-[220px_1fr_320px]">
+        {orderedProjects.length === 0 ? (
+          <div className="flex min-h-[52dvh] flex-col items-center justify-center gap-3 rounded-xl border border-border-soft bg-surface-primary p-5 text-center">
+            <FolderOpen size={34} className="text-brand-primary" />
+            <h3 className="text-[20px] font-semibold leading-[30px] text-text-primary">아직 프로젝트가 없습니다.</h3>
+            <button type="button" className="flex h-10 items-center gap-2 rounded-lg bg-brand-primary px-4 text-[14px] font-semibold text-black"
+              onClick={() => setFolderAction({type: "move", target: current})}>
+              <FolderInput size={16} />프로젝트 가져오기
+            </button>
+          </div>
+        ) : (
+        <div className="w-full min-w-0 space-y-2">
+          {studioId && (
+            <DraftCard projectId={activeProject} studioId={studioId} go={(page, linkedId) => {
+              onResumeProject?.(linkedId === activeProject ? {
+                id: activeProject, name: activeProjData.name, studioId, hasOwnResults: true, modelingStep: "generate",
+              } : null);
+              onNavigate?.(page);
+            }} />
+          )}
+          <section aria-label="프로젝트 정보" className="overflow-hidden rounded-lg border border-border-soft bg-surface-primary">
+            <div className="grid min-h-[140px] grid-cols-1 xl:grid-cols-[19%_minmax(0,1fr)_288px] 2xl:grid-cols-[220px_minmax(0,1fr)_320px]">
               <div className="h-[150px] w-full overflow-hidden xl:h-full">
                 {activeProjData.image ? (
                   <img
                     referrerPolicy="no-referrer"
-                    src={activeProjData.image}
+                    loading="lazy" {...responsiveImage(activeProjData.image, "240px")}
                     alt={activeProjData.name}
                     className="h-full w-full object-cover"
                   />
@@ -680,7 +823,7 @@ export default function ProjectPage({
                       autoFocus
                     />
                   ) : (
-                    <h1 className="text-[32px] font-bold leading-[38px] text-[#F5F5F5]">
+                    <h1 className="text-[28px] font-bold leading-[38px] text-[#F5F5F5]">
                       {activeProjData.name}
                     </h1>
                   )}
@@ -694,17 +837,20 @@ export default function ProjectPage({
                   >
                     <PenLine className="h-5 w-5" />
                   </button>
-                  <span
-                    className="flex h-7 items-center rounded-md px-3 text-[14px] font-medium"
-                    style={{
-                      color: activeProjData.statusColor,
-                      backgroundColor: `${activeProjData.statusColor}24`,
-                    }}
-                  >
-                    {activeProjData.status}
-                  </span>
+                  {activeProjData.status !== "Art" && (
+                    <span
+                      className="flex h-7 items-center rounded-md px-3 text-[14px] font-medium"
+                      style={{
+                        color: activeProjData.statusColor,
+                        backgroundColor: `${activeProjData.statusColor}24`,
+                      }}
+                    >
+                      {activeProjData.status}
+                    </span>
+                  )}
                 </div>
-                <p className="mt-2.5 max-w-[680px] text-[15px] leading-[1.65] text-neutral-300">
+                {mobile && publicationControls}
+                <p className="mt-2.5 max-w-[680px] text-[14px] leading-6 text-neutral-300">
                   {activeProjData.description}
                 </p>
                 <div className="mt-3.5 flex flex-wrap gap-2">
@@ -726,7 +872,7 @@ export default function ProjectPage({
                 </div>
               </div>
 
-              <div className="flex flex-col justify-center gap-4 border-t border-[#181A1F] p-5 text-[14px] xl:border-none">
+              <div className="flex flex-col justify-center gap-2 border-t border-border-soft p-5 text-[14px] leading-6 xl:border-none">
                 <div className="flex justify-between">
                   <span className="text-neutral-400">생성일</span>
                   <span className="font-medium text-[#F5F5F5]">
@@ -769,24 +915,24 @@ export default function ProjectPage({
                     </button>
                   </div>
                 </div>
+                {!mobile && publicationControls}
               </div>
             </div>
           </section>
 
           <div className="relative">
-            <section className="snap-x overflow-x-auto rounded-lg border border-[#181A1F] bg-[#151618] px-4 py-3 pr-10 scrollbar-hide sm:px-6 sm:pr-12 lg:px-8">
-              <div className="flex min-w-[640px] items-center justify-between sm:min-w-[760px] xl:min-w-[900px]">
+            <section aria-label="제작 단계" className="snap-x overflow-x-auto rounded-lg border border-border-soft bg-surface-primary px-4 py-3 pr-10 scrollbar-hide sm:px-6 sm:pr-12 xl:px-5 2xl:px-8">
+              <div className="flex items-center justify-between">
                 {WORKFLOW_STEPS.map((step, index) => {
                   const Icon = step.icon;
                   const active = step.title === activeStep;
                   return (
                     <React.Fragment key={step.title}>
                       <button
-                        onClick={() => {
-                          setActiveStep(step.title);
-                          onNavigate?.(step.page);
-                        }}
-                        className="group flex min-w-[72px] snap-start flex-col items-center rounded-lg py-1 text-center sm:min-w-[76px]"
+                        disabled={!studioId || (mobile && step.page === "modeling_generation")}
+                        onClick={() => resume(step.title)}
+                        aria-current={active ? "step" : undefined}
+                        className="group flex min-w-[72px] shrink-0 snap-start flex-col items-center rounded-lg py-1 text-center disabled:cursor-not-allowed disabled:opacity-35 2xl:min-w-[76px]"
                       >
                         <Icon
                           className={`h-5 w-5 transition ${
@@ -796,93 +942,29 @@ export default function ProjectPage({
                           }`}
                         />
                         <span
-                          className={`mt-2 text-[14px] font-medium ${
+                          className={`mt-2 text-[14px] font-medium leading-6 ${
                             active ? "text-brand-primary" : "text-neutral-300"
                           }`}
                         >
                           {step.title}
                         </span>
-                        <span className="mt-0.5 text-[14px] text-neutral-500">
-                          {step.label}
-                        </span>
                       </button>
                       {index < WORKFLOW_STEPS.length - 1 && (
-                        <div className="mx-2 h-px flex-1 bg-[#2A2E36]" />
+                        <div className="mx-1.5 h-px min-w-1 flex-1 bg-border-primary xl:mx-1 2xl:mx-2" />
                       )}
                     </React.Fragment>
                   );
                 })}
               </div>
             </section>
-            <div className="pointer-events-none absolute inset-y-px right-px flex w-10 items-center justify-end rounded-r-lg bg-gradient-to-l from-[#151618] via-[#151618]/90 to-transparent pr-1 xl:hidden" aria-hidden="true">
+            <div className="pointer-events-none absolute inset-y-px right-px flex w-10 items-center justify-end rounded-r-lg bg-gradient-to-l from-surface-primary via-surface-primary/90 to-transparent pr-1 xl:hidden" aria-hidden="true">
               <ChevronRight className="h-4 w-4 text-brand-primary" />
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-2 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="flex flex-col gap-2">
-              <section className="flex flex-col rounded-lg border border-[#181A1F] bg-[#151618] p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-[15px] font-medium text-[#F5F5F5]">
-                    모델링 뷰어
-                    <Info className="h-4 w-4 text-neutral-400" />
-                  </div>
-                </div>
-
-                <div className="np-dark-media np-viewer-media relative flex h-[320px] items-center justify-center overflow-hidden rounded-lg border border-[#181A1F] bg-[#050505] sm:h-[420px] lg:h-[500px]">
-                  {viewerImage && (
-                    <button
-                      type="button"
-                      onClick={() => setIsViewerPreviewOpen(true)}
-                      title="크게 보기"
-                      className="absolute left-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-white/[0.06] text-neutral-200 transition hover:bg-white/[0.12] hover:text-white"
-                    >
-                      <Maximize2 className="h-4 w-4" />
-                    </button>
-                  )}
-
-                  {viewerImage ? (
-                    <img
-                      referrerPolicy="no-referrer"
-                      src={viewerImage}
-                      alt="project viewport"
-                      className="max-h-full max-w-full object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.8)]"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center gap-3 text-neutral-500">
-                      <ImageIcon className="h-10 w-10" />
-                      <span className="text-[14px]">아직 대표 이미지가 없습니다.</span>
-                      <span className="text-[14px] text-neutral-600">
-                        노트나 레퍼런스를 연결한 뒤 작업 단계에서 이미지를 확정하세요.
-                      </span>
-                    </div>
-                  )}
-                  <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.035),rgba(0,0,0,0.25))]" />
-                </div>
-
-                {thumbs.length > 0 && (
-                  <div className="mt-4 flex gap-3 overflow-x-auto pb-1">
-                    {thumbs.map((thumb, index) => (
-                    <button
-                      key={thumb}
-                      onClick={() => setSelectedThumb(index)}
-                      className={`h-[68px] w-[88px] shrink-0 overflow-hidden rounded-lg border-2 transition ${
-                        selectedThumb === index
-                          ? "border-brand-primary"
-                          : "border-[#22252B] opacity-65 hover:border-[#6E737B] hover:opacity-100"
-                      }`}
-                    >
-                      <img
-                        referrerPolicy="no-referrer"
-                        src={thumb}
-                        alt="thumbnail"
-                        className="h-full w-full object-cover"
-                      />
-                    </button>
-                    ))}
-                  </div>
-                )}
-              </section>
+            <div className="flex min-w-0 flex-col gap-2">
+              <ProjectViewer key={activeProjData.id} project={activeProjData} images={thumbs} modelId={viewId} />
 
               <section className="relative flex h-[260px] flex-col rounded-lg border border-[#181A1F] bg-[#151618] p-5">
                 <div className="mb-4 flex items-center justify-between">
@@ -912,7 +994,7 @@ export default function ProjectPage({
                       >
                         <img
                           referrerPolicy="no-referrer"
-                          src={thumb}
+                          loading="lazy" {...responsiveImage(thumb, "96px")}
                           alt="reference"
                           className="h-full w-full object-cover transition hover:scale-[1.015]"
                         />
@@ -950,10 +1032,10 @@ export default function ProjectPage({
                 </div>
 
                 <div className="space-y-4 text-[14px]">
-                  {(infoTab === "modeling"
+                  {(studioId ? studioModelRows(studioId, infoTab, activeProjData) : infoTab === "modeling"
                     ? [
-                        ["폴리곤 수", "128,540"],
-                        ["버텍스 수", "96,312"],
+                        ["폴리곤 수", activeProjData.polygonCount?.toLocaleString("ko-KR") ?? activeProjData.tags.find(tag => /^#\d+K$/i.test(tag))?.slice(1) ?? "—"],
+                        ["버텍스 수", "—"],
                         ["파츠 분리", "8 Parts"],
                         ["UV 매핑", "Unwrapped"],
                         ["파일 형식", ".fbx, .obj, .blend"],
@@ -1004,7 +1086,7 @@ export default function ProjectPage({
                     <ul className="space-y-1.5 text-[14px] text-neutral-300">
                       <li>컨셉 이미지와 정면 기준이 연결됨</li>
                       <li>장비 파츠는 모듈화 페이지에서 재사용 가능</li>
-                      <li>3D 모델은 모델링 생성 페이지에서 확인 가능</li>
+                      <li>{viewId ? "모델링 뷰어에서 드래그로 회전하고 더블클릭으로 확대할 수 있어요." : "작업 뷰에서 이미지를 확대할 수 있어요."}</li>
                     </ul>
                   </div>
                   <div className="rounded-lg border border-[#22252B] bg-[#050505] p-4 text-[14px] text-neutral-300">
@@ -1026,33 +1108,11 @@ export default function ProjectPage({
             </aside>
           </div>
         </div>
+        )}
       </main>
 
-      {isViewerPreviewOpen && viewerImage && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 py-5 backdrop-blur-sm"
-          onClick={() => setIsViewerPreviewOpen(false)}
-        >
-          <div
-            className="relative flex max-h-[92dvh] w-full max-w-[1280px] items-center justify-center overflow-hidden rounded-xl border border-[#252A33] bg-[#08090B] p-4 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setIsViewerPreviewOpen(false)}
-              className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-black/45 text-neutral-300 transition hover:text-white"
-              title="닫기"
-            >
-              X
-            </button>
-            <img
-              src={viewerImage}
-              alt={`${activeProjData.name} 작업 뷰 크게 보기`}
-              className="max-h-[86dvh] max-w-full object-contain"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        </div>
+      {folderAction && (
+        <ProjectFolderDialog projects={projects} folders={folders} action={folderAction} close={() => setFolderAction(null)} save={saveFolder} />
       )}
 
       {referencePreviewImage && (
@@ -1073,7 +1133,7 @@ export default function ProjectPage({
               X
             </button>
             <img
-              src={referencePreviewImage}
+              loading="lazy" {...responsiveImage(referencePreviewImage, "100vw")}
               alt={`${activeProjData.name} reference preview`}
               className="max-h-[86dvh] max-w-full object-contain"
               referrerPolicy="no-referrer"
@@ -1132,7 +1192,7 @@ export default function ProjectPage({
       />
 
       {toast && (
-        <div className="fixed bottom-8 right-8 z-[80] rounded-lg border border-[#2A2E36] bg-[#111317] px-4 py-3 text-[14px] font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+        <div role="status" className="pointer-events-none fixed bottom-[calc(16px+env(safe-area-inset-bottom))] right-4 z-[80] max-w-[calc(100vw-32px)] rounded-lg md:bottom-8 md:right-8 border border-[#2A2E36] bg-[#111317] px-4 py-3 text-[14px] font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
           {toast}
         </div>
       )}

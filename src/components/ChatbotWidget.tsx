@@ -13,7 +13,7 @@ export default function ChatbotWidget() {
     {
       id: '1',
       role: 'bot',
-      content: '안녕하세요! NeoPoly 지원 도우미입니다. 무엇을 도와드릴까요? (지원 페이지 구성, AI 스튜디오 사용법 등 질문해주세요!)'
+      content: '안녕하세요. NeoPoly 지원 도우미입니다. 무엇을 도와드릴까요?'
     }
   ]);
   const [inputValue, setInputValue] = useState('');
@@ -43,20 +43,10 @@ export default function ChatbotWidget() {
 
     // Simulate bot response
     setTimeout(() => {
-      let botContent = '현재 해당 기능은 준비 중에 있습니다. 궁금하신 내용을 상세한 문의로 남겨주시면 확인 후 답변드리겠습니다. 😊';
+      let botContent = '고객 지원 센터 검색창에 궁금한 기능이나 주제를 입력해 보세요. 관련 질문과 답변을 확인할 수 있습니다.';
       
       if (inputValue.includes('지원') || inputValue.includes('support') || inputValue.includes('어떤 내용')) {
-        botContent = `**[NeoPoly 지원 페이지 구성 제안]**
-
-지원 페이지(Support)에는 다음 내용들이 포함되면 좋습니다:
-
-1. **시작하기 가이드 (Getting Started)**: 새 사용자를 위한 온보딩 및 첫 AI 이미지 생성 튜토리얼
-2. **자주 묻는 질문 (FAQ)**: 결제, 저작권, 크레딧, AI 생성 팁 등
-3. **학습 및 팁 (커뮤니티/포럼)**: 프롬프트 작성 꿀팁이나 레퍼런스 활용법
-4. **1:1 문의 및 버그 제보**: 사용자가 직접 질문할 수 있는 티켓 시스템이나 라이브 챗
-5. **공지사항 및 업데이트 내역**: 서비스의 최신 버전(v1.2 등) 변경 사항
-
-이 외에도 **'챗봇 도우미'**를 지원 페이지 우측 하단에 배치하여 실시간 안내를 돕는 것도 좋은 방법이에요! 구성하실 때 참고해보세요.`;
+        botContent = '‘자주 묻는 질문’에서 구매와 크레딧 관련 답변을 확인하세요. 처음 이용하신다면 ‘시작하기 가이드’에서 에셋 탐색과 노트 작성 방법을 살펴보세요.';
       }
 
       const botMessage: ChatMessage = {

@@ -1,15 +1,36 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { studioRenderImage } from "./studioCharacters";
+import { PROJECT_STORAGE_KEY } from "./workflowState";
 
 const CHANGE_EVENT = "neopoly:local-data-changed";
 export const STORAGE_ERROR_EVENT = "neopoly:storage-error";
 type StorageReader = Pick<Storage, "getItem">;
 type StorageWriter = Pick<Storage, "setItem">;
 
+// Saved boards, drafts and projects can still point to the retired studio
+// captures. Upgrade only exact asset URLs without rewriting stored user data.
+function parseStored(key: string, raw: string) {
+  if (!raw.includes('"/studio/')) return JSON.parse(raw);
+  const legacy = /^(\/studio\/(?:elf|wyvern|street|dinosaur|rhino)\/)(concept|front|angle|side|back)(?:-([1-4]))?\.webp(?:[?#].*)?$/;
+  return JSON.parse(raw, (_, value) => {
+    if (typeof value !== "string" || !value.startsWith("/studio/")) return value;
+    // Old saved model previews used the outfit drawing. Boards, drafts and
+    // the original source images in a saved workflow still use the artwork.
+    if (key === PROJECT_STORAGE_KEY && /\/outfit-[1-4]-(front|angle|side|back)\.webp$/.test(value)) {
+      return studioRenderImage(value);
+    }
+    const match = legacy.exec(value);
+    if (!match) return value;
+    const [, root, view, n = "1"] = match;
+    return root + (view === "concept" ? `illustration-${n}.webp` : `turn-${n}-${view}.webp`);
+  });
+}
+
 export function readJSON<T>(key: string, fallback: T, storage?: StorageReader): T {
   try {
     const raw = (storage ?? window.localStorage).getItem(key);
     if (raw === null) return fallback;
-    const parsed = JSON.parse(raw);
+    const parsed = parseStored(key, raw);
     if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
     if (fallback !== null && (parsed === null || typeof parsed !== typeof fallback)) return fallback;
     return parsed as T;
@@ -70,13 +91,13 @@ export function useStoredState<T>(key: string, initialValue: T | (() => T)):
   const value = useMemo(() => {
     if (raw === null) return fallback;
     try {
-      const parsed = JSON.parse(raw);
+      const parsed = parseStored(key, raw);
       if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
       if (fallback !== null && typeof parsed !== typeof fallback) return fallback;
       if (fallback !== null && parsed === null) return fallback;
       return parsed as T;
     } catch { return fallback; }
-  }, [raw, fallback]);
+  }, [key, raw, fallback]);
   const setValue = useCallback<StoredSetter<T>>((update) => {
     const previous = readJSON(key, fallback);
     const next = typeof update === "function"

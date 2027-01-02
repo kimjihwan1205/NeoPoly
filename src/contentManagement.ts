@@ -4,6 +4,17 @@ export type PricingResult = {
   saleEnabled: boolean;
 };
 
+/** Keep form fields as strings until save. A cleared field is not a zero price. */
+export function priceError(price: string, discount?: string): string {
+  const valid = (value: string) =>
+    /^\d+$/.test(value.trim()) && Number(value) >= 1_000 && Number(value) <= 100_000_000;
+  if (!valid(price)) return "판매 가격은 1,000원부터 100,000,000원까지 정수로 입력해 주세요.";
+  if (discount !== undefined && (!valid(discount) || Number(discount) >= Number(price))) {
+    return "할인 가격은 1,000원 이상, 판매 가격보다 낮은 정수로 입력해 주세요.";
+  }
+  return "";
+}
+
 export function applyPricing(
   originalPrice: number,
   discountPrice: number,

@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 import React, { useEffect, useId, useRef } from "react";
 import { ImagePlus, Maximize2, X } from "lucide-react";
 import ModalLayer from "./ModalLayer";
@@ -15,7 +16,7 @@ export default function QuickNoteDialog({ note = null, onClose, onSaved, onOpenF
   const titleId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const memoRef = useRef<HTMLTextAreaElement>(null);
-  const { draft, update, save, status, error, uploadImages, isReading, fileRef } = useNoteDraft(note);
+  const { draft, update, save, status, error, addSampleImage } = useNoteDraft(note);
 
   // ModalLayer focuses the first button; a note should be ready to type into instead.
   useEffect(() => {
@@ -82,7 +83,7 @@ export default function QuickNoteDialog({ note = null, onClose, onSaved, onOpenF
             <ul className="flex flex-wrap gap-2" aria-label="노트 이미지">
               {draft.images.map((image, index) => (
                 <li key={image} className="relative h-[72px] w-[96px] overflow-hidden rounded-lg border border-border-soft">
-                  <img src={image} alt={`노트 이미지 ${index + 1}`} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+                  <img loading="lazy" {...responsiveImage(image, "120px")} alt={`노트 이미지 ${index + 1}`} className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                   <button
                     type="button"
                     aria-label={`이미지 ${index + 1} 제거`}
@@ -98,14 +99,13 @@ export default function QuickNoteDialog({ note = null, onClose, onSaved, onOpenF
         </div>
 
         <footer className="flex shrink-0 items-center gap-3 border-t border-border-soft px-5 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3">
-          <button type="button" disabled={isReading} onClick={() => fileRef.current?.click()} title="PNG·JPG·WebP, 장당 750KB 이하" className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg text-[14px] text-text-secondary transition-colors hover:text-text-primary">
-            <ImagePlus className="h-4 w-4" aria-hidden="true" /> {isReading ? "읽는 중…" : "이미지"}
+          <button type="button" onClick={addSampleImage} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg text-[14px] leading-6 text-text-secondary transition-colors hover:text-text-primary">
+            <ImagePlus className="h-4 w-4" aria-hidden="true" /> 이미지 추가
           </button>
-          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" multiple className="hidden" onChange={(event) => void uploadImages(event.target.files)} />
           <p aria-live="polite" className="min-w-0 flex-1 text-right text-[12px] leading-[18px] text-text-secondary">
             {error ? <span role="alert" className="text-red-400">{error}</span> : status}
           </p>
-          <button type="submit" disabled={isReading} className="np-primary-action min-h-11 shrink-0 rounded-lg bg-brand-primary px-5 text-[14px] font-semibold text-[#050505] disabled:opacity-50">
+          <button type="submit" className="np-primary-action min-h-11 shrink-0 rounded-lg bg-brand-primary px-5 text-[14px] font-semibold text-[#050505]">
             저장
           </button>
         </footer>

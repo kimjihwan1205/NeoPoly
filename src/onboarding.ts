@@ -64,7 +64,7 @@ export const ONBOARDING_CHAPTERS: OnboardingChapter[] = [
   {
     id: "studio",
     label: "AI Studio",
-    note: "영상 속 답변·이미지·3D 결과는 미리 준비한 시연용 샘플이에요.",
+    note: "예시 이미지로 턴어라운드와 모듈 분리 과정을 살펴보세요.",
     video: "/onboarding/03-studio.mp4",
     poster: "/onboarding/03-studio.jpg",
     seconds: 223.19,

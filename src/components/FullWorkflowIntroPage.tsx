@@ -43,12 +43,11 @@ export default function FullWorkflowIntroPage({ onNavigate, onClose }: { onNavig
         </div>
         
         <h1 className="np-full-workflow-intro-title mb-4 text-center text-[28px] font-bold leading-[1.3] text-[#F5F5F5] sm:mb-6 sm:text-[32px]">
-          가장 완벽한 <span className="text-brand-primary">풀 워크플로우</span> 경험
+          <span className="text-brand-primary">풀 워크플로우</span> 시작하기
         </h1>
         
         <p className="np-full-workflow-intro-copy mb-8 max-w-3xl text-center text-[14px] leading-[1.65] text-neutral-400 sm:text-[16px] md:mb-10 xl:mb-14">
-          아이디어를 구체화하는 프롬프트 작성부터, 고품질 레퍼런스 이미지 생성, 
-          그리고 최종 3D 모델링까지 플랫폼 이동 없이 한 곳에서 매끄럽게 완성하세요.
+          프롬프트를 작성하고 시안을 고른 뒤, 3D 모델의 형태와 질감을 확인하세요.
         </p>
 
         <div className="mb-8 grid w-full grid-cols-1 gap-3 px-0 sm:gap-5 sm:px-4 md:mb-10 md:grid-cols-3 md:gap-5 xl:mb-14 xl:gap-10">
@@ -62,7 +61,7 @@ export default function FullWorkflowIntroPage({ onNavigate, onClose }: { onNavig
             </div>
             <h3 className="relative z-10 mb-3 text-[18px] font-semibold text-[#F5F5F5] sm:mb-4 sm:text-[20px]">프롬프트 구체화</h3>
             <p className="relative z-10 text-[14px] leading-[1.7] text-neutral-300 sm:text-[16px] md:text-[14px] xl:text-[16px]">
-              막연한 아이디어만 있어도 괜찮습니다. 대화형 AI가 원하는 느낌을 파악하여 완벽한 프롬프트로 다듬어 드립니다.
+              프롬프트 도우미의 질문에 답하며 원하는 형태와 분위기를 구체적으로 적어 보세요.
             </p>
           </div>
 
@@ -74,9 +73,9 @@ export default function FullWorkflowIntroPage({ onNavigate, onClose }: { onNavig
             <div className="relative z-10 mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2A2E36] bg-[#141518] text-[#60A5FA] shadow-sm transition-transform sm:mb-8 sm:h-14 sm:w-14 md:mb-5 xl:mb-8">
               <ImageIcon className="w-6 h-6" />
             </div>
-            <h3 className="relative z-10 mb-3 text-[18px] font-semibold text-[#F5F5F5] sm:mb-4 sm:text-[20px]">2D 레퍼런스 생성</h3>
+            <h3 className="relative z-10 mb-3 text-[18px] font-semibold text-[#F5F5F5] sm:mb-4 sm:text-[20px]">2D 시안 선택</h3>
             <p className="relative z-10 text-[14px] leading-[1.7] text-neutral-300 sm:text-[16px] md:text-[14px] xl:text-[16px]">
-              작성된 프롬프트를 바탕으로 다각도의 컨셉 아트와 텍스쳐 레퍼런스를 실시간으로 시각화합니다.
+              여러 시안을 비교해 하나를 고르고 각도별 이미지에서 수정할 부분을 표시하세요.
             </p>
           </div>
 
@@ -88,9 +87,9 @@ export default function FullWorkflowIntroPage({ onNavigate, onClose }: { onNavig
             <div className="relative z-10 mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#2A2E36] bg-[#141518] text-[#4ADE80] shadow-sm transition-transform sm:mb-8 sm:h-14 sm:w-14 md:mb-5 xl:mb-8">
               <Box className="w-6 h-6" />
             </div>
-            <h3 className="relative z-10 mb-3 text-[18px] font-semibold text-[#F5F5F5] sm:mb-4 sm:text-[20px]">3D 모델 변환</h3>
+            <h3 className="relative z-10 mb-3 text-[18px] font-semibold text-[#F5F5F5] sm:mb-4 sm:text-[20px]">3D 모델 확인</h3>
             <p className="relative z-10 text-[14px] leading-[1.7] text-neutral-300 sm:text-[16px] md:text-[14px] xl:text-[16px]">
-              가장 마음에 드는 이미지를 선택하여 게임 엔진과 호환되는 최적화된 고품질 3D 메쉬로 즉시 변환합니다.
+              PC에서 3D 모델을 회전하거나 확대해 세부 형태와 텍스처를 확인하세요.
             </p>
           </div>
         </div>

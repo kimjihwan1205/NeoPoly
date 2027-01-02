@@ -10,6 +10,9 @@ coverage/
 .vercel
 .superpowers/
 
+# Generated from public/images before local development and builds
+/public/webp/
+
 # Local helper files
 네오폴리_로컬서버켜기.bat
 verification-localhost-3000.png

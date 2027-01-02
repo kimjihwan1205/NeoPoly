@@ -1,3 +1,4 @@
+import { studioProjectId, type StudioId } from "./studioCharacters";
 import { createContext } from "react";
 import type { TurnaroundTab } from "./workflowState";
 
@@ -9,6 +10,8 @@ export interface ResumableProject {
   status: string;
   tags?: string[];
   image?: string;
+  sourceWorkId?: string;
+  workflowAssets?: unknown;
   referenceImages?: string[];
 }
 
@@ -23,7 +26,7 @@ export type ResumeTarget =
 export interface ResumedProject {
   id: number;
   name: string;
-  /** Stage results are prepared for one character only, so other projects must say "sample". */
+  studioId?: StudioId;
   hasOwnResults: boolean;
   modelingStep: ResumeModelingStep;
 }
@@ -51,7 +54,7 @@ export const getStageLabel = (status: string) => STAGES[status]?.label ?? status
 export const getResumeTarget = (status: string): ResumeTarget => STAGES[status]?.target ?? PROMPT;
 
 export const hasPreparedResults = (project: ResumableProject) =>
-  [project.name, ...(project.tags ?? [])].some((text) => text.includes("오크"));
+  studioProjectId(project) !== undefined;
 
 export const buildResumePrompt = (project: ResumableProject) =>
   [`[${project.name}]`, project.description, (project.tags ?? []).join(" ")].filter(Boolean).join("\n");

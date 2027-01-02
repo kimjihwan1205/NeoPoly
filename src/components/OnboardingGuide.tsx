@@ -195,7 +195,7 @@ export default function OnboardingGuide({ onClose }: { onClose: () => void }) {
                   muted
                   playsInline
                   preload="auto"
-                  aria-label={`${chapter.label} 실제 화면 시연 영상`}
+                  aria-label={`${chapter.label} 사용 가이드 영상`}
                   onPlay={() => setPlayState("playing")}
                   // Seeking a playing clip fires "playing" but not "play"; keep the state in step.
                   onPlaying={() => setPlayState("playing")}

@@ -1,3 +1,11 @@
+import { Compass, PackageOpen, Smartphone, RotateCcw as ResetIcon } from 'lucide-react';
+import { isPhonePreview, useMobileMode, workflowStorage, readFlow } from './demoMode';
+import { PUBLIC_ASSET_ID, usePublication } from './publication';
+import { FRAME_RATIOS, frameSizes, frameStyle, recommendFrame } from "./galleryFraming";
+import MobileGallery from "./components/MobileGallery";
+import PublicationDialog from './components/PublicationDialog';
+import { PhonePreview, MobileLimit, ResetDialog } from './components/DemoTools';
+import ArtworkViewer, { ModelPoster, modelBadge, previewFile } from "./components/ArtworkViewer";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -46,14 +54,17 @@ import SupportPage from './components/SupportPage';
 import TurnaroundPage from './components/TurnaroundPage';
 import ModelingGenerationPage from './components/ModelingGenerationPage';
 import { type ThemeMode, UserProfile } from './types';
-import { PRODUCT_DETAIL_CONTAINER_CLASS } from './productDetailLayout';
+import { imageDimensions, responsiveImage } from './responsiveImage';
+import { PRODUCT_DETAIL_CONTAINER_CLASS, productGallery, gallerySource, galleryViewName, previewGalleryCount } from './productDetailLayout';
 import { isPersistentModelingWorkflowPage } from './workflowPageCache';
+import { MODEL_GENERATION_REQUEST_KEY } from './workflowState';
 import { readJSON, writeJSON, useStoredIdSet, useStoredState, useUndoStoredState, STORAGE_ERROR_EVENT } from './localStore';
 import { mergeBoardPlans } from './boardState';
 import { saveNote, noteDate } from './noteState';
 import ModalLayer from './components/ModalLayer';
 import OnboardingGuide from './components/OnboardingGuide';
 import { markOnboardingHintDismissed, shouldShowOnboardingHint } from './onboarding';
+import { guideHintFraction, useGuideHintDeadline } from './guideHintTimer';
 
 // --- Constants & Updated Asset Data ---
 
@@ -121,7 +132,6 @@ export const ASSETS = [
     id: 1,
     title: '엘프궁수',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_%201.png",
@@ -131,7 +141,6 @@ export const ASSETS = [
     id: 2,
     title: '오크',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=v1',
     likes: '754',
     views: '52',
     image: "/images/work_%202.png",
@@ -141,7 +150,6 @@ export const ASSETS = [
     id: 3,
     title: '와이번',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=3',
     likes: '1.1K',
     views: '87',
     image: "/images/work_%203.png",
@@ -151,7 +159,6 @@ export const ASSETS = [
     id: 4,
     title: '공룡',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=4',
     likes: '982',
     views: '76',
     image: "/images/work_%204.png",
@@ -161,7 +168,6 @@ export const ASSETS = [
     id: 5,
     title: '스트릿 패션',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=v2',
     likes: '1.1K',
     views: '89',
     image: "/images/work_%205.png",
@@ -171,7 +177,6 @@ export const ASSETS = [
     id: 6,
     title: '코뿔소 전사',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=6',
     likes: '2.3K',
     views: '189',
     image: "/images/work_%206.png",
@@ -181,7 +186,6 @@ export const ASSETS = [
     id: 7,
     title: 'MY POSCO 01',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=7',
     likes: '633',
     views: '33',
     image: "/images/work_%207.png",
@@ -191,7 +195,6 @@ export const ASSETS = [
     id: 8,
     title: 'MY POSCO 02',
     author: 'Hwan',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=8',
     likes: '872',
     views: '56',
     image: "/images/work_%208.png",
@@ -201,7 +204,6 @@ export const ASSETS = [
     id: 9,
     title: '현대식 목조 주택',
     author: 'Archive',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=9',
     likes: '1.4K',
     views: '120',
     image: "/images/work_%209.png",
@@ -211,7 +213,6 @@ export const ASSETS = [
     id: 10,
     title: '세련된 현대 주방',
     author: 'Jung-gon',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=10',
     likes: '3.1K',
     views: '245',
     image: "/images/work_%2010.png",
@@ -221,7 +222,6 @@ export const ASSETS = [
     id: 11,
     title: '땋은 머리 여자 캐릭터',
     author: 'NeoArt',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=11',
     likes: '890',
     views: '67',
     image: "/images/work_%2011.png",
@@ -231,7 +231,6 @@ export const ASSETS = [
     id: 12,
     title: '현대 콘크리트 주택',
     author: 'Creator X',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=12',
     likes: '1.5K',
     views: '112',
     image: "/images/work_%2012.png",
@@ -241,7 +240,6 @@ export const ASSETS = [
     id: 13,
     title: '산업단지 대형 사일로',
     author: 'Posco Design',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=13',
     likes: '2.4K',
     views: '198',
     image: "/images/work_%2013.png",
@@ -251,7 +249,6 @@ export const ASSETS = [
     id: 14,
     title: '작업실 전동 공구',
     author: 'Posco Design',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=14',
     likes: '1.9K',
     views: '154',
     image: "/images/work_%2014.png",
@@ -261,7 +258,6 @@ export const ASSETS = [
     id: 15,
     title: '유럽풍 아기자기 골목',
     author: 'GreenSpirit',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=15',
     likes: '720',
     views: '45',
     image: "/images/work_%2015.png",
@@ -271,7 +267,6 @@ export const ASSETS = [
     id: 16,
     title: '미래형 인어 전투 엘프',
     author: 'ShadowBox',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=16',
     likes: '1.1K',
     views: '88',
     image: "/images/work_%2016.png",
@@ -281,7 +276,6 @@ export const ASSETS = [
     id: 17,
     title: '중세 백마 탄 여기사',
     author: 'UrbanX',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=17',
     likes: '645',
     views: '34',
     image: "/images/work_%2017.png",
@@ -291,7 +285,6 @@ export const ASSETS = [
     id: 18,
     title: '오렌지 산업용 공구 컬렉션',
     author: 'Biotech',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=18',
     likes: '2.8K',
     views: '210',
     image: "/images/work_%2018.png",
@@ -301,7 +294,6 @@ export const ASSETS = [
     id: 19,
     title: '사이버펑크 네온 로봇 암살자',
     author: 'IronWorks',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=19',
     likes: '1.3K',
     views: '92',
     image: "/images/work_%2019.png",
@@ -311,7 +303,6 @@ export const ASSETS = [
     id: 20,
     title: '낡은 우주복 세트',
     author: 'SandWalker',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=20',
     likes: '940',
     views: '71',
     image: "/images/work_%2020.png",
@@ -321,7 +312,6 @@ export const ASSETS = [
     id: 21,
     title: '강력한 커스텀 스포츠카',
     author: 'Vivid',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=21',
     likes: '1.6K',
     views: '124',
     image: "/images/work_%2021.png",
@@ -329,9 +319,8 @@ export const ASSETS = [
   },
   {
     id: 22,
-    title: '슈퍼빌런 홈랜더 3D 모델',
+    title: '황혼의 슈퍼빌런',
     author: 'Smithy',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=22',
     likes: '2.1K',
     views: '167',
     image: "/images/work_%2022.png",
@@ -341,7 +330,6 @@ export const ASSETS = [
     id: 23,
     title: '우주 은하 판타지 단검',
     author: 'Naturalist',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=23',
     likes: '530',
     views: '28',
     image: "/images/work_%2023.png",
@@ -351,7 +339,6 @@ export const ASSETS = [
     id: 24,
     title: '레트로 SF 제어 콘솔',
     author: 'Alexey',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=v1',
     likes: '1.2K',
     views: '95',
     image: "/images/work_%2024.png",
@@ -361,7 +348,6 @@ export const ASSETS = [
     id: 25,
     title: '신비로운 마법 숲 마법사',
     author: 'PolygonLab',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=7',
     likes: '820',
     views: '49',
     image: "/images/work_%2025.png",
@@ -371,7 +357,6 @@ export const ASSETS = [
     id: 26,
     title: '북유럽 판타지 여기사',
     author: 'Villager',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=26',
     likes: '1.1K',
     views: '82',
     image: "/images/work_%2026.png",
@@ -381,7 +366,6 @@ export const ASSETS = [
     id: 27,
     title: '동양풍 거대한 근육 전사',
     author: 'Antique',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=27',
     likes: '1.4K',
     views: '108',
     image: "/images/work_%2027.png",
@@ -391,7 +375,6 @@ export const ASSETS = [
     id: 28,
     title: '로우폴리 항구 도시',
     author: 'TankMaster',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=28',
     likes: '1.7K',
     views: '134',
     image: "/images/work_%2028.png",
@@ -399,9 +382,8 @@ export const ASSETS = [
   },
   {
     id: 29,
-    title: '현대 도시 고층 빌딩',
+    title: '도심의 테라스 오피스 빌딩',
     author: 'Swift',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=29',
     likes: '840',
     views: '62',
     image: "/images/work_%2029.png",
@@ -409,9 +391,8 @@ export const ASSETS = [
   },
   {
     id: 30,
-    title: '미니언즈 자유의 여신상',
+    title: '바다표범 등대지기 피규어',
     author: 'Skyscraper',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=30',
     likes: '2.5K',
     views: '212',
     image: "/images/work_%2030.png",
@@ -419,9 +400,8 @@ export const ASSETS = [
   },
   {
     id: 31,
-    title: '개조 황금 스파이크 돌격소총',
+    title: '황금 스파이크 마도총',
     author: 'BikerX',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=31',
     likes: '1.2K',
     views: '98',
     image: "/images/work_%2031.png",
@@ -431,7 +411,6 @@ export const ASSETS = [
     id: 32,
     title: '다양한 조경 토피어리 식물',
     author: 'Posco Design',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=32',
     likes: '3.3K',
     views: '287',
     image: "/images/work_%2032.png",
@@ -441,7 +420,6 @@ export const ASSETS = [
     id: 33,
     title: '웅장한 사자 머리 반지',
     author: 'NatureGraph',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=33',
     likes: '690',
     views: '41',
     image: "/images/work_%2033.png",
@@ -449,9 +427,8 @@ export const ASSETS = [
   },
   {
     id: 34,
-    title: '워해머 스페이스 마린 전사',
+    title: '우주 방위대 전사',
     author: 'FireBrand',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=34',
     likes: '1.5K',
     views: '118',
     image: "/images/work_%2034.png",
@@ -461,7 +438,6 @@ export const ASSETS = [
     id: 35,
     title: '신선한 과일 채소 상자',
     author: 'Creator X',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=35',
     likes: '1.1K',
     views: '85',
     image: "/images/work_%2035.png",
@@ -471,7 +447,6 @@ export const ASSETS = [
     id: 36,
     title: '귀여운 스타일 스시 세트',
     author: 'SwordSmith',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=36',
     likes: '920',
     views: '68',
     image: "/images/work_%2036.png",
@@ -481,7 +456,6 @@ export const ASSETS = [
     id: 37,
     title: '기괴한 외계 생명체 괴물',
     author: 'Posco Design',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=37',
     likes: '1.8K',
     views: '142',
     image: "/images/work_%2037.png",
@@ -491,7 +465,6 @@ export const ASSETS = [
     id: 38,
     title: '거대한 판타지 괴수 오우거',
     author: 'Fortress',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=38',
     likes: '1.3K',
     views: '94',
     image: "/images/work_%2038.png",
@@ -501,7 +474,6 @@ export const ASSETS = [
     id: 39,
     title: '미래형 마스크 사이버펑크 여성',
     author: 'WarMachine',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=39',
     likes: '2.4K',
     views: '196',
     image: "/images/work_%2039.png",
@@ -511,7 +483,6 @@ export const ASSETS = [
     id: 40,
     title: '어둠의 암살자 닌자 군단',
     author: 'Jung-gon',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=40',
     likes: '4.2K',
     views: '350',
     image: "/images/work_%2040.png",
@@ -521,7 +492,6 @@ export const ASSETS = [
     id: 41,
     title: '심야의 다크 판타지 성직자',
     author: 'Vivid',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=41',
     likes: '1.1K',
     views: '78',
     image: "/images/work_%2041.png",
@@ -531,7 +501,6 @@ export const ASSETS = [
     id: 42,
     title: '강력한 판타지 오크',
     author: 'Gadget',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=42',
     likes: '670',
     views: '39',
     image: "/images/work_%2042.png",
@@ -541,7 +510,6 @@ export const ASSETS = [
     id: 43,
     title: '다양한 로우폴리 동물 컬렉션',
     author: 'ForestGuy',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=43',
     likes: '890',
     views: '64',
     image: "/images/work_%2043.png",
@@ -551,7 +519,6 @@ export const ASSETS = [
     id: 44,
     title: '조선시대 전통 한국 무관',
     author: 'SteelArt',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=44',
     likes: '510',
     views: '24',
     image: "/images/work_%2044.png",
@@ -561,7 +528,6 @@ export const ASSETS = [
     id: 45,
     title: '은하수 문양 판타지 단검',
     author: 'Horde',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=45',
     likes: '1.4K',
     views: '115',
     image: "/images/work_%2045.png",
@@ -571,7 +537,6 @@ export const ASSETS = [
     id: 46,
     title: '타락한 흑기사 요새',
     author: 'WhiteWing',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=46',
     likes: '1.1K',
     views: '82',
     image: "/images/work_46.png",
@@ -581,7 +546,6 @@ export const ASSETS = [
     id: 47,
     title: '웅장한 중세 기사 갑옷',
     author: 'Cathedral',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=47',
     likes: '2.3K',
     views: '167',
     image: "/images/work_47.png",
@@ -591,7 +555,6 @@ export const ASSETS = [
     id: 48,
     title: '신비로운 여전사 황금 검',
     author: 'HyperDrive',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=48',
     likes: '3.4K',
     views: '280',
     image: "/images/work_48.png",
@@ -601,7 +564,6 @@ export const ASSETS = [
     id: 49,
     title: '어둠의 여사제 황금 지팡이',
     author: 'NeonVamp',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=49',
     likes: '960',
     views: '74',
     image: "/images/work_49.png",
@@ -611,7 +573,6 @@ export const ASSETS = [
     id: 50,
     title: '고귀한 왕자 백색 망토',
     author: 'RustyNut',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=50',
     likes: '1.5K',
     views: '124',
     image: "/images/work_50.png",
@@ -621,7 +582,6 @@ export const ASSETS = [
     id: 51,
     title: '폭포 위 판타지 성채',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_51.png",
@@ -631,7 +591,6 @@ export const ASSETS = [
     id: 52,
     title: '현대 도시 풍경 빌딩',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_52.png",
@@ -641,7 +600,6 @@ export const ASSETS = [
     id: 53,
     title: '기사단 거대 용 전투',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_53.png",
@@ -651,7 +609,6 @@ export const ASSETS = [
     id: 54,
     title: '사이버 사무라이 네온 도시',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_54.png",
@@ -661,7 +618,6 @@ export const ASSETS = [
     id: 55,
     title: '거대한 괴물 가시 도마뱀',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_55.png",
@@ -671,7 +627,6 @@ export const ASSETS = [
     id: 56,
     title: '산화 구리 PBR 재질',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_56.png",
@@ -681,7 +636,6 @@ export const ASSETS = [
     id: 57,
     title: '고대 석벽 PBR 재질',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_57.png",
@@ -691,7 +645,6 @@ export const ASSETS = [
     id: 58,
     title: '건담 RX782 모델',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_58.png",
@@ -701,7 +654,6 @@ export const ASSETS = [
     id: 59,
     title: '미래형 로봇 메카닉 전투',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_59.png",
@@ -711,13 +663,17 @@ export const ASSETS = [
     id: 60,
     title: '밤 도시 소년 검사',
     author: 'Vitality',
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=1',
     likes: '1.2K',
     views: '98',
     image: "/images/work_60.png",
     badge: 'M'
   }
-];
+].map(asset => ({
+  ...asset,
+  avatar: asset.author === 'Hwan'
+    ? PROFILE_IMAGE
+    : `/images/profile/artists/${asset.author.toLowerCase().replace(/ +/g, '-')}.webp`,
+}));
 
 type PrototypePurchaseItem = {
   id: number;
@@ -811,10 +767,9 @@ function CheckoutDialog({
       >
         <div className="mb-5 flex items-start justify-between gap-4 border-b border-border-primary pb-4">
           <div>
-            <p className="text-[14px] font-medium uppercase tracking-[0.12em] text-brand-primary">Prototype Checkout</p>
             <h2 className="mt-1 text-[24px] font-bold text-white">{'\uAD6C\uB9E4 \uD655\uC778'}</h2>
             <p className="mt-2 text-[15px] leading-[1.55] text-text-secondary">
-              {'\uC2E4\uC81C \uACB0\uC81C\uB294 \uC9C4\uD589\uB418\uC9C0 \uC54A\uB294 \uD504\uB85C\uD1A0\uD0C0\uC785 \uACB0\uC81C \uD750\uB984\uC785\uB2C8\uB2E4.'}
+              구매 내역은 이 기기에 저장되며 실제 결제는 진행되지 않습니다.
             </p>
           </div>
           <button onClick={onClose} className="rounded-md p-1.5 text-text-tertiary transition hover:bg-white/5 hover:text-white">
@@ -825,7 +780,7 @@ function CheckoutDialog({
         <div className="space-y-3">
           {items.map((item) => (
             <div key={item.id} className="flex gap-3 rounded-lg border border-border-soft bg-surface-primary/55 p-3">
-              <img src={item.image} alt="" className="h-16 w-20 rounded-md object-cover" referrerPolicy="no-referrer" />
+              <img {...responsiveImage(item.image, "80px")} alt="" className="h-16 w-20 rounded-md object-cover" referrerPolicy="no-referrer" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -920,11 +875,22 @@ function PurchaseCompleteDialog({
 
 type GuideSource = 'header' | 'menu';
 
-function FirstVisitGuideHint({ position, onOpen, onDismiss }: {
+function FirstVisitGuideHint({ position, deadline, onOpen, onDismiss }: {
   position: 'mobile' | 'desktop';
+  deadline: number;
   onOpen: () => void;
   onDismiss: () => void;
 }) {
+  const [fraction, setFraction] = useState(() => guideHintFraction(deadline));
+  useEffect(() => {
+    const tick = () => setFraction(guideHintFraction(deadline));
+    const timer = window.setInterval(tick, 500);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [deadline]);
   return (
     <div role="group" aria-label="첫 방문 가이드 안내" className={`np-guide-hint np-guide-hint--${position}`}>
       <button type="button" className="np-guide-hint-action" onClick={onOpen}>
@@ -934,6 +900,9 @@ function FirstVisitGuideHint({ position, onOpen, onDismiss }: {
       <button type="button" className="np-guide-hint-close" onClick={onDismiss} aria-label="첫 방문 안내 닫기">
         <X className="h-4 w-4" aria-hidden="true" />
       </button>
+      <span className="np-guide-hint-timer" aria-hidden="true">
+        <span style={{ transform: `scaleX(${fraction})` }} />
+      </span>
     </div>
   );
 }
@@ -963,6 +932,7 @@ function MobileHeaderDrawer({ id, label, title, side, onClose, children }: {
 }
 
 function Header({
+  showPhone, resetDemo,
   onNavigate,
   currentPage,
   activeNav,
@@ -974,9 +944,11 @@ function Header({
   onOpenGuide,
   showGuideHint,
   onDismissGuideHint,
+  onExpireGuideHint,
 }: {
+  showPhone:()=>void; resetDemo:()=>void;
   onNavigate?: (page: any) => void;
-  currentPage?: string;
+  currentPage: PageType;
   activeNav?: 'market' | 'art' | 'studio' | 'projects' | 'support' | null;
   setActiveNav?: (nav: 'market' | 'art' | 'studio' | 'projects' | 'support' | null) => void;
   profile: UserProfile;
@@ -986,6 +958,7 @@ function Header({
   onOpenGuide: (source: GuideSource) => void;
   showGuideHint: boolean;
   onDismissGuideHint: (source: GuideSource) => void;
+  onExpireGuideHint: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -1030,16 +1003,9 @@ function Header({
       unread: true,
     },
     {
-      id: 103,
-      type: 'purchase',
-      title: '성공적으로 "사이버 네온 드론" 구매가 완료되었습니다.',
-      time: '어제',
-      unread: false,
-    },
-    {
       id: 104,
       type: 'system',
-      title: '안내: NeoPoly 2.0 엔진 빌드 업데이트가 완료되었습니다.',
+      title: '이제 내 프로젝트에서 작품을 폴더별로 정리할 수 있어요.',
       time: '2일 전',
       unread: false,
     }
@@ -1232,46 +1198,29 @@ function Header({
   const formattedTotalPrice = totalCartPrice.toLocaleString() + '₩';
 
   const mobileNavItems = [
-    {
-      label: 'Discover',
-      icon: LayoutGrid,
-      isActive: currentPage === 'home',
-      action: () => { if(setActiveNav) setActiveNav(null); if(onNavigate) onNavigate('home'); },
-    },
-    {
-      label: 'AI Studio',
-      icon: Sparkles,
-      isActive: activeNav === 'studio' || currentPage === 'studio' || currentPage === 'full_workflow' || currentPage === 'full_workflow_chat' || currentPage === 'turnaround' || currentPage === 'modeling_generation',
-      action: () => { if(setActiveNav) setActiveNav('studio'); if(onNavigate) onNavigate('studio'); },
-    },
-    {
-      label: 'Projects',
-      icon: Folder,
-      isActive: activeNav === 'projects' || currentPage === 'projects',
-      action: () => { if(setActiveNav) setActiveNav('projects'); if(onNavigate) onNavigate('projects'); },
-    },
-    {
-      label: 'Board',
-      icon: FileText,
-      isActive: currentPage === 'board' || currentPage === 'notes' || currentPage === 'references' || currentPage === 'note-editor',
-      action: () => { if(setActiveNav) setActiveNav(null); if(onNavigate) onNavigate('board'); },
-    },
-    {
-      label: 'Support',
-      icon: CircleHelp,
-      isActive: activeNav === 'support' || currentPage === 'support',
-      action: () => { if(setActiveNav) setActiveNav('support'); if(onNavigate) onNavigate('support'); },
-    },
-    {
-      label: '시작 가이드',
-      icon: CirclePlay,
-      isActive: false,
-      action: () => onOpenGuide('menu'),
-      // The header shows its own guide button from 640px up.
-      compactOnly: true,
-    },
-  ];
+    { page: 'home', label: '홈', icon: Compass },
+    { page: 'studio', label: 'AI 스튜디오', icon: Sparkles },
+    { page: 'projects', label: '내 프로젝트', icon: Folder },
+    { page: 'board', label: '보드', icon: LayoutGrid },
+  ] as const;
+  const mobileSection = currentPage === 'product_detail' ? 'home'
+    : currentPage === 'note-editor' ? 'board'
+    : activeNavForPage(currentPage) ?? currentPage;
+  const profileItems = [
+    { page: 'uploads', label: isDesktopHeader ? '콘텐츠 관리' : '내 작품', icon: isDesktopHeader ? Upload : PackageOpen },
+    { page: 'projects', label: '내 프로젝트', icon: Folder },
+    { page: 'board', label: '보드', icon: LayoutGrid },
+    { page: 'favorites', label: '찜한 작품', icon: Heart },
+    { page: 'purchases', label: '구매한 에셋', icon: ShoppingBag },
+    { page: 'settings', label: '계정 설정', icon: Settings },
+  ] as const;
+  const drawerLink = (active: boolean) =>
+    'flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-[14px] leading-6 transition-colors ' +
+    (active
+      ? 'np-light-brand-action bg-brand-primary/10 font-semibold text-brand-primary'
+      : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary');
   const canShowGuideHint = showGuideHint && !isMobileMenuOpen && !isCartOpen && !isNotifOpen && !isProfileMenuOpen && !isFocused;
+  const hintDeadline = useGuideHintDeadline(canShowGuideHint, onExpireGuideHint);
   const handleMobileNav = (action: () => void) => {
     action();
     setIsMobileMenuOpen(false);
@@ -1280,11 +1229,16 @@ function Header({
     setIsProfileMenuOpen(false);
   };
 
+  const mobile = useMobileMode();
+  const loadSample = () => {
+    setUploadedImage('/images/orc/orc_create01.png');
+    setSimilarityResults([ASSETS[1],ASSETS[5]].map(item=>({id:item.id, title:item.title, creator:item.author, img:item.image})));
+  };
   const profileMenuContent = (
     <>
         {/* Header: User Info */}
         <div className="flex items-center gap-3 px-2 py-4 lg:p-4 border-b border-[#2A2E36]/50">
-          <img referrerPolicy="no-referrer" src={profile.avatar} alt="Profile" className="w-[42px] h-[42px] shrink-0 rounded-full border border-border-soft object-cover" />
+          <img referrerPolicy="no-referrer" {...responsiveImage(profile.avatar, "48px")} alt="Profile" className="w-[42px] h-[42px] shrink-0 rounded-full border border-border-soft object-cover" />
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center gap-2">
               <span className="text-[15px] font-medium text-text-primary tracking-tight">{profile.nickname}</span>
@@ -1341,30 +1295,28 @@ function Header({
 
         {/* Menu Items */}
         <div className="flex flex-col mt-3 px-2">
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('uploads'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Upload className="w-[20px] h-[20px]" /> 콘텐츠 관리
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('projects'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Folder className="w-[20px] h-[20px]" /> 내 프로젝트
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('board'); }} className="hidden lg:flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <LayoutGrid className="w-[20px] h-[20px]" /> 보드
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('favorites'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <Heart className="w-[20px] h-[20px]" /> 찜한 작품
-          </button>
-          <button onClick={() => { setIsProfileMenuOpen(false); if(onNavigate) onNavigate('purchases'); }} className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight">
-            <ShoppingBag className="w-[20px] h-[20px]" /> 구매한 에셋
-          </button>
-          <button
-            onClick={() => {
-              setIsProfileMenuOpen(false);
-              if(onNavigate) onNavigate('settings');
-            }}
-            className="flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight"
-          >
-            <Settings className="w-[20px] h-[20px]" /> 계정 설정
-          </button>
+          {!mobile && <>
+            <button className="np-demo-menu" onClick={()=>{setIsProfileMenuOpen(false);showPhone()}}><Smartphone size={20}/>모바일로 보기</button>
+            <button className="np-demo-menu" onClick={()=>{setIsProfileMenuOpen(false);resetDemo()}}><ResetIcon size={20}/>등록 상태 초기화</button>
+          </>}
+          {profileItems.map(({ page, label, icon: Icon }) => {
+            if (!isDesktopHeader && (page === 'projects' || page === 'board')) return null;
+            const active = currentPage === page;
+            return (
+              <button
+                key={page}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => { setIsProfileMenuOpen(false); onNavigate?.(page); }}
+                className={isDesktopHeader
+                  ? "flex items-center gap-3.5 px-3 py-3 w-full text-left bg-transparent border-0 text-text-secondary hover:text-text-primary hover:bg-surface-primary/50 transition-colors cursor-pointer rounded-lg text-[14px] font-medium tracking-tight"
+                  : drawerLink(active)}
+              >
+                <Icon size={20} aria-hidden="true" />
+                {label}
+              </button>
+            );
+          })}
         </div>
         {/* Footer */}
         <div className="border-t border-[#2A2E36]/50 mt-2 p-1.5 px-2">
@@ -1397,7 +1349,7 @@ function Header({
         >
           {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-        {canShowGuideHint && <FirstVisitGuideHint position="mobile" onOpen={() => onOpenGuide('menu')} onDismiss={() => onDismissGuideHint('menu')} />}
+        {hintDeadline !== null && <FirstVisitGuideHint position="mobile" deadline={hintDeadline} onOpen={() => onOpenGuide('menu')} onDismiss={() => onDismissGuideHint('menu')} />}
         <div className="flex items-center">
           <img referrerPolicy="no-referrer" 
             src="/images/logo.png?v=2" 
@@ -1429,7 +1381,7 @@ function Header({
               Projects
             </li>
             <li role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.click(); } }}
-              className={`${currentPage === 'board' || currentPage === 'notes' || currentPage === 'references' || currentPage === 'note-editor' ? 'text-brand-primary' : 'hover:text-text-primary'} py-1.5 cursor-pointer font-sans transition-colors`}
+              className={`${currentPage === 'board' || currentPage === 'note-editor' ? 'text-brand-primary' : 'hover:text-text-primary'} py-1.5 cursor-pointer font-sans transition-colors`}
               onClick={() => { if(setActiveNav) setActiveNav(null); if(onNavigate) onNavigate('board'); }}
             >
               Board
@@ -1490,7 +1442,7 @@ function Header({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[14px] font-medium text-text-primary flex items-center gap-1.5 font-sans">
-                      <Sparkles className="w-3.5 h-3.5 text-brand-primary" /> 이미지 검색 · 시연
+                      <Sparkles className="w-3.5 h-3.5 text-brand-primary" /> 이미지 검색
                     </span>
                     {uploadedImage && (
                       <button 
@@ -1504,56 +1456,13 @@ function Header({
                   </div>
 
                   {!uploadedImage ? (
-                    <label 
-                      onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-                      onDragLeave={() => setIsDragging(false)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setIsDragging(false);
-                        const files = e.dataTransfer.files;
-                        if (files && files[0]) {
-                          const file = files[0];
-                          const reader = new FileReader();
-                          reader.onload = (event) => {
-                            setUploadedImage(event.target?.result as string);
-                            setSimilarityResults([
-                              { id: 1, title: '엘프궁수', creator: 'Vitality', img: '/images/work_%2039.png', simLevel: '샘플' },
-                              { id: 2, title: '오크', creator: 'Alexey', img: '/images/work_%2040.png', simLevel: '샘플' }
-                            ]);
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                      }}
-                      className={`border border-dashed rounded-[8px] p-5 flex flex-col items-center justify-center gap-2 transition-all text-center cursor-pointer ${
-                        isDragging 
-                          ? 'border-brand-primary bg-brand-primary/10 text-brand-primary' 
-                          : 'border-border-primary/50 bg-bg-dark/50 hover:bg-bg-dark/80 text-text-tertiary hover:text-text-secondary'
-                      }`}
-                    >
-                      <input 
-                        type="file" 
-                        accept="image/*"
-                        className="hidden" 
-                        onChange={(e) => {
-                          const files = e.target.files;
-                          if (files && files[0]) {
-                            const file = files[0];
-                            const reader = new FileReader();
-                            reader.onload = (event) => {
-                              setUploadedImage(event.target?.result as string);
-                              setSimilarityResults([
-                                { id: 1, title: '엘프궁수', creator: 'Vitality', img: '/images/work_%2041.png', simLevel: '샘플' },
-                                { id: 2, title: '오크', creator: 'Alexey', img: '/images/work_%2042.png', simLevel: '샘플' }
-                              ]);
-                            };
-                            reader.readAsDataURL(file);
-                          }
-                        }}
-                      />
+                    <button type="button" onClick={loadSample}
+                      onDragOver={e=>{e.preventDefault();setIsDragging(true)}} onDragLeave={()=>setIsDragging(false)}
+                      onDrop={e=>{e.preventDefault();setIsDragging(false);loadSample()}}
+                      className={`w-full border border-dashed rounded-lg p-5 flex flex-col items-center gap-2 text-center cursor-pointer ${isDragging?'border-brand-primary':'border-border-primary'}`}>
                       <Upload className="w-5 h-5 text-brand-primary" />
-                      <p className="text-[14px] font-medium text-text-secondary font-sans">유사 이미지 검색 (드롭 / 클릭)</p>
-                      <p className="text-[14px] text-text-tertiary font-sans">MVP 시연 · 이미지 분석 없이 고정 샘플 결과를 보여줍니다</p>
-                    </label>
+                      <span className="text-[14px] text-text-secondary">유사 이미지 검색</span>
+                    </button>
                   ) : (
                     <div className="bg-bg-dark/40 border border-border-primary/30 rounded-[8px] p-3.5 flex flex-col gap-3.5">
                       <div className="flex items-center gap-3">
@@ -1565,21 +1474,17 @@ function Header({
                         />
                         <div className="min-w-0 flex-1">
                           <p className="text-[14px] font-medium text-text-primary font-sans">선택한 이미지 미리보기</p>
-                          <p className="text-[14px] text-brand-primary/80 flex items-center gap-1 font-medium font-sans">
-                            <span className="w-1.5 h-1.5 rounded-full bg-brand-primary animate-ping" /> 실제 이미지 분석은 준비 중입니다
-                          </p>
                         </div>
                       </div>
 
                       {/* Display Similarity Results */}
                       <div className="space-y-2 border-t border-border-primary/20 pt-3">
-                        <p className="text-[14px] font-sans font-medium uppercase tracking-wider text-text-secondary">검색 결과 UI 샘플</p>
+                        <p className="text-[14px] font-sans font-medium uppercase tracking-wider text-text-secondary">관련 작품</p>
                         <div className="grid grid-cols-2 gap-2.5">
                           {similarityResults?.map((res, index) => (
                             <div key={index} className="bg-surface-primary/60 hover:bg-surface-primary p-2.5 rounded-[6px] border border-border-primary/20 flex flex-col gap-2 group cursor-pointer">
                               <div className="relative aspect-[16/10] rounded-[4px] overflow-hidden bg-black/40">
-                                <img referrerPolicy="no-referrer" src={res.img} alt="" className="w-full h-full object-cover" />
-                                <span className="absolute top-1 right-1 bg-brand-primary text-bg-dark px-1 py-0.5 rounded-[3px] text-[14px] font-medium font-sans">{res.simLevel}</span>
+                                <img referrerPolicy="no-referrer" loading="lazy" {...responsiveImage(res.img)} alt="" className="w-full h-full object-cover" />
                               </div>
                               <div className="min-w-0">
                                 <p className="text-[14px] font-medium text-text-primary truncate group-hover:text-brand-primary transition-colors font-sans">{res.title}</p>
@@ -1668,7 +1573,7 @@ function Header({
                             className="flex items-center gap-3 p-2.5 bg-surface-primary/50 hover:bg-surface-primary border border-border-primary/10 hover:border-brand-primary/30 rounded-[8px] transition-all cursor-pointer group"
                           >
                             <img referrerPolicy="no-referrer" 
-                              src={asset.image} 
+                              {...responsiveImage(asset.image, "80px")}
                               alt="" 
                               className="w-11 h-11 rounded-[4px] object-cover border border-border-primary/20" 
                             />
@@ -1715,7 +1620,7 @@ function Header({
               <span className="hidden text-[14px] font-medium xl:inline">가이드</span>
             </span>
           </button>
-          {canShowGuideHint && <FirstVisitGuideHint position="desktop" onOpen={() => onOpenGuide('header')} onDismiss={() => onDismissGuideHint('header')} />}
+          {hintDeadline !== null && <FirstVisitGuideHint position="desktop" deadline={hintDeadline} onOpen={() => onOpenGuide('header')} onDismiss={() => onDismissGuideHint('header')} />}
           </div>
           {/* Cart Icon + Dropdown */}
           <div className="relative" ref={cartRef}>
@@ -1758,7 +1663,7 @@ function Header({
                       {cartItems.length > 0 ? (
                         cartItems.map((item) => (
                           <div key={item.id} className="flex items-center gap-3 p-2 bg-surface-primary/40 rounded-[8px] border border-border-primary/10 hover:border-brand-primary/20 transition-all group">
-                            <img referrerPolicy="no-referrer" src={item.image} alt="" className="w-12 h-12 rounded-[4px] object-cover border border-border-primary/30 shrink-0" />
+                            <img referrerPolicy="no-referrer" {...responsiveImage(item.image, "80px")} alt="" className="w-12 h-12 rounded-[4px] object-cover border border-border-primary/30 shrink-0" />
                             <div className="min-w-0 flex-1">
                               <h5 className="text-[15px] font-medium text-text-primary truncate font-sans">{item.title}</h5>
                               <span className="text-[14px] text-text-tertiary font-sans">{item.category}</span>
@@ -1846,7 +1751,6 @@ function Header({
                       </div>
                     </div>
 
-                    <p className="text-[12px] leading-[18px] text-text-secondary">시연용 알림입니다. 실제 활동·거래 알림은 아직 연결되지 않았습니다.</p>
                     <div className="max-h-[300px] overflow-y-auto custom-scrollbar space-y-3 pr-1">
                       {notifications.length > 0 ? (
                         notifications.map((notif) => (
@@ -1908,7 +1812,7 @@ function Header({
     onClick={toggleProfileMenu}
     className="h-9 w-9 rounded-full bg-surface-secondary border border-border-soft cursor-pointer overflow-hidden hover:border-brand-primary transition-colors sm:h-10 sm:w-10 lg:h-8 lg:w-8"
   >
-    <img src={profile.avatar} alt="Profile" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+    <img {...responsiveImage(profile.avatar, "48px")} alt="Profile" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
   </button>
 
   <AnimatePresence>
@@ -1943,25 +1847,41 @@ function Header({
                   <input aria-label="작품 검색" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={handleKeyDown} placeholder="작품 이름 검색" className="h-11 min-w-0 flex-1 bg-transparent text-[14px] text-text-primary outline-none" />
                 </label>
                 {searchQuery.trim() && <div className="mt-2 max-h-52 overflow-y-auto rounded-lg border border-border-soft bg-surface-primary">
-                  {filteredAssets.length ? filteredAssets.slice(0, 8).map((asset) => <button key={asset.id} onClick={() => { onOpenProduct(asset.id); setIsMobileMenuOpen(false); }} className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-[14px] text-text-primary hover:bg-surface-secondary"><img src={asset.image} alt="" className="h-9 w-12 rounded object-cover" />{asset.title}</button>) : <p className="p-3 text-[14px] text-text-secondary" role="status">일치하는 작품이 없습니다.</p>}
+                  {filteredAssets.length ? filteredAssets.slice(0, 8).map((asset) => <button key={asset.id} onClick={() => { onOpenProduct(asset.id); setIsMobileMenuOpen(false); }} className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left text-[14px] text-text-primary hover:bg-surface-secondary"><img {...responsiveImage(asset.image, "80px")} alt="" className="h-9 w-12 rounded object-cover" />{asset.title}</button>) : <p className="p-3 text-[14px] text-text-secondary" role="status">일치하는 작품이 없습니다.</p>}
                 </div>}
               </div>
               <div className="flex flex-col gap-1">
-                {mobileNavItems.map(({ label, isActive, action, compactOnly }) => (
+                {mobileNavItems.map(({ page, label, icon: Icon }) => (
                   <button
-                    key={label}
+                    key={page}
                     type="button"
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => handleMobileNav(action)}
-                    className={`${compactOnly ? 'sm:hidden ' : ''}group flex h-12 w-full items-center justify-start rounded-md bg-transparent px-3 text-left text-[17px] transition-colors ${
-                      isActive
-                        ? "font-semibold text-brand-primary"
-                        : "font-medium text-text-secondary hover:bg-white/[0.04] hover:text-text-primary"
-                    }`}
+                    aria-current={mobileSection === page ? "page" : undefined}
+                    onClick={() => handleMobileNav(() => onNavigate?.(page))}
+                    className={drawerLink(mobileSection === page)}
                   >
-                    <span>{label}</span>
+                    <Icon size={20} aria-hidden="true" />
+                    {label}
                   </button>
                 ))}
+              </div>
+              <div className="mt-3 flex flex-col gap-1 border-t border-border-primary/70 pt-3">
+                <button
+                  type="button"
+                  className={drawerLink(false) + " sm:hidden"}
+                  onClick={() => handleMobileNav(() => onOpenGuide('menu'))}
+                >
+                  <CirclePlay size={20} aria-hidden="true" />
+                  시작 가이드
+                </button>
+                <button
+                  type="button"
+                  aria-current={currentPage === 'support' ? 'page' : undefined}
+                  className={drawerLink(currentPage === 'support')}
+                  onClick={() => handleMobileNav(() => onNavigate?.('support'))}
+                >
+                  <CircleHelp size={20} aria-hidden="true" />
+                  고객 지원
+                </button>
               </div>
             </nav>
         </MobileHeaderDrawer>
@@ -1997,7 +1917,7 @@ function Hero({ onNavigate }: { onNavigate?: (page: any) => void }) {
     <section className="relative h-[300px] w-full overflow-hidden">
       <div className="absolute inset-0">
         <img 
-          src={HERO_IMAGE} 
+          {...responsiveImage(HERO_IMAGE, "max(864px, 100vw)")} fetchPriority="high"
           alt="Hero" 
           className="h-[calc(100%+20px)] w-full -translate-y-2 object-cover object-[62%_top] sm:object-[58%_top] md:object-top"
           referrerPolicy="no-referrer"
@@ -2355,7 +2275,7 @@ function QuickDropCard({
       <div className="grid grid-cols-2 gap-2">
         {items.slice(0, 4).map((item) => (
           <div key={`${item.id}-${item.addedAt}`} className="overflow-hidden rounded-lg border border-[#1F2329] bg-[#141518]">
-            <img src={item.image} alt={item.title} className="aspect-[16/10] w-full object-cover" referrerPolicy="no-referrer" />
+            <img loading="lazy" decoding="async" {...responsiveImage(item.image)} alt={item.title} className="aspect-[16/10] w-full object-cover" referrerPolicy="no-referrer" />
             <div className="p-2">
               <p className="truncate text-[14px] font-medium text-white">{item.title}</p>
               {item.groupName && <p className="mt-0.5 truncate text-[14px] text-brand-primary">{item.groupName}</p>}
@@ -2454,7 +2374,7 @@ function QuickCollectDialog({
                 className="flex items-center gap-3 rounded-lg border border-[#1F2329] bg-[#141518] p-2.5 text-left transition hover:border-brand-primary/60 hover:bg-[#191B20]"
               >
                 <img
-                  src={option.image}
+                  loading="lazy" {...responsiveImage(option.image)}
                   alt=""
                   className="h-12 w-12 shrink-0 rounded-md border border-white/10 object-cover"
                   referrerPolicy="no-referrer"
@@ -2521,7 +2441,7 @@ function QuickCollectPanel({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 50 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center sm:bottom-8"
+            className="np-panel-open pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center sm:bottom-8"
           >
             <button
               onClick={onOpen}
@@ -2533,7 +2453,7 @@ function QuickCollectPanel({
                 event.preventDefault();
                 onOpenDrop(readDraggedAsset(event));
               }}
-              className="np-panel-trigger flex min-h-11 items-center gap-2 rounded-[8px] border border-border-primary/80 bg-bg-secondary/95 px-4 py-2.5 text-[14px] font-medium tracking-wide text-text-primary shadow-[0_15px_40px_rgba(0,0,0,0.9)] backdrop-blur-md transition-all hover:border-brand-primary hover:text-brand-primary sm:px-8 sm:py-3 sm:text-[15px]"
+              className="np-panel-trigger pointer-events-auto flex min-h-11 items-center gap-2 rounded-[8px] border border-border-primary/80 bg-bg-secondary/95 px-4 py-2.5 text-[14px] font-medium tracking-wide text-text-primary shadow-[0_15px_40px_rgba(0,0,0,0.9)] backdrop-blur-md transition-all hover:border-brand-primary hover:text-brand-primary sm:px-8 sm:py-3 sm:text-[15px]"
             >
               <Plus className="h-4 w-4" />
               패널 열기
@@ -2615,6 +2535,7 @@ function AssetCard({
   onAssetDragStart?: (asset: any, e: React.DragEvent) => void,
 }) {
   const isMarket = asset.badge === 'M';
+  const badge3D = modelBadge(asset.id);
   const authorInitial = String(asset.author ?? "").trim().charAt(0).toUpperCase() || "?";
   
   return (
@@ -2636,12 +2557,14 @@ function AssetCard({
       <div className="relative aspect-[16/10] overflow-hidden">
         {/* Main Image */}
         <img 
-          loading="lazy" decoding="async" src={asset.image}
-          alt={asset.title} 
+          loading="lazy" decoding="async" {...responsiveImage(asset.image)}
+          alt={asset.title}
+          style={asset.cardFrame ? frameStyle(asset.cardFrame) : undefined}
           className="h-full w-full origin-center transform-gpu object-cover transition-transform duration-300 ease-out will-change-transform group-hover:scale-[1.006]"
           referrerPolicy="no-referrer"
         />
 
+        {badge3D && <span className="np-dark-media absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[12px] leading-[18px] text-white"><Box size={14} className="text-brand-primary"/>{badge3D}{asset.id===PUBLIC_ASSET_ID && " · 내 작품"}</span>}
         {/* Badge - M or A */}
         <div className={`np-asset-type-badge absolute right-1.5 top-1.5 z-20 flex h-6 min-w-6 items-center justify-center rounded-[5px] px-1 text-[12px] font-medium backdrop-blur-[8px] transition-all duration-200 sm:right-2 sm:top-2 sm:h-7 sm:min-w-7 sm:rounded-[6px] sm:text-[14px] ${
           isMarket 
@@ -2856,21 +2779,10 @@ function createPurchaseItem(asset: any, product: typeof PRODUCT_DETAIL_DATA[numb
     image: asset.image,
     category: product.category === 'Market' ? '3D Market Asset' : 'Art Asset',
     badge: asset.badge,
-    license: product.category === 'Market' ? '\uD45C\uC900 \uC0C1\uC5C5 \uB77C\uC774\uC120\uC2A4' : '\uD504\uB85C\uD1A0\uD0C0\uC785 \uC0C1\uB2F4\uD615 \uB77C\uC774\uC120\uC2A4',
+    license: product.category === 'Market' ? '\uD45C\uC900 \uC0C1\uC5C5 \uB77C\uC774\uC120\uC2A4' : '상담형 라이선스',
     fileFormat,
   };
 }
-
-const PRODUCT_FALLBACK_IMAGE_IDS: Record<number, number[]> = {
-  1: [1, 16, 17, 25],
-  2: [2, 42, 6, 41],
-  3: [3, 38, 53, 55],
-  4: [4, 26, 43, 27],
-  5: [5, 20, 21, 39],
-  6: [6, 37, 31, 38],
-  7: [7, 8, 12, 13, 14, 15, 28, 29, 32, 52],
-  8: [8, 7, 13, 14, 15, 28, 29, 32, 52, 57],
-};
 
 const PRODUCT_IMAGE_ORDER: Record<number, number[]> = {
   1: [1, 2, 3, 4],
@@ -2883,62 +2795,26 @@ const PRODUCT_IMAGE_ORDER: Record<number, number[]> = {
   8: [11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
 };
 
-function productFallbackImage(assetId: number, order: number, fallback: string) {
-  const ids = PRODUCT_FALLBACK_IMAGE_IDS[assetId] ?? [assetId];
-  const fallbackAsset = ASSETS.find((item) => item.id === ids[(order - 1) % ids.length]);
-  return fallbackAsset?.image ?? fallback;
-}
-
-function detailImageCandidates(product: { slug: string; imagePrefix: string }, assetId: number, index: number) {
-  if (!product.imagePrefix) return [];
-  const padded = String(index).padStart(2, '0');
-  return [
-    `/images/${product.imagePrefix}${padded}.png`,
-    `/images/${product.imagePrefix}${index}.png`,
-    `/images/Discover_in_${product.slug}_${index}.png`,
-    `/images/Discover_in_${product.slug}_${padded}.png`,
-    `/images/Discover_in_${assetId}_${index}.png`,
-    `/images/Discover_in_${assetId}_${padded}.png`,
-    `/images/Discover_in_${product.slug}.png`,
-  ];
-}
-
-function SmartProductImage({
-  candidates,
-  fallback,
-  alt,
-  className,
-  draggable,
-  ariaHidden,
-}: {
-  candidates: string[];
-  fallback: string;
-  alt: string;
-  className: string;
-  draggable?: boolean;
-  ariaHidden?: boolean;
-}) {
-  const sources = [...candidates, fallback];
-  const [sourceIndex, setSourceIndex] = useState(0);
-  const src = sources[Math.min(sourceIndex, sources.length - 1)];
-
-  return (
-    <img
-      src={src}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      className={className}
-      draggable={draggable}
-      aria-hidden={ariaHidden}
-      onError={() => {
-        setSourceIndex((prev) => Math.min(prev + 1, sources.length - 1));
-      }}
-    />
-  );
+function usePublishedArtwork() {
+  const publication=usePublication();
+  if(!publication || publication.status==='review')return null;
+  const art=publication.channel==='art';
+  const owner=readJSON<UserProfile | null>('neopoly_user_profile',null);
+  const asset={id:PUBLIC_ASSET_ID, title:publication.title, author:owner?.nickname||'Hwan',avatar:owner?.avatar||PROFILE_IMAGE,
+    likes:'0',views:'0',image:publication.image,badge:art?'A':'M',cardFrame:publication.coverFrames?.mobile};
+  const images=[publication.image,...publication.images.filter(src=>src!==publication.image)];
+  const product:typeof PRODUCT_DETAIL_DATA[number]={
+    slug:'my-orc',imagePrefix:'',title:asset.title,category:art?'Art':'Market',price:art?'문의':'₩'+publication.price.toLocaleString('ko-KR'),
+    originalPrice:'',stats:['0','0','—'],tags:publication.tags,description:publication.description,
+    fileInfo:art?[['분류',publication.category]]:[['파일 형식',publication.fileName],['라이선스',publication.license]],
+    galleryCount:images.length,allowedInquiryTypes:publication.inquiryTypes,
+  };
+  return {asset,product,images,publication};
 }
 
 function ProductDetailPage({
   assetId,
+  onManageWork,
   onNavigateHome,
   onOpenProduct,
   onQuickCollect,
@@ -2946,33 +2822,41 @@ function ProductDetailPage({
   onViewPurchases,
 }: {
   assetId: number;
+  onManageWork: () => void;
   onNavigateHome: () => void;
   onOpenProduct: (assetId: number) => void;
   onQuickCollect?: (target: QuickDropTarget, asset: any) => void;
   onAssetDragStart?: (asset: any, e: React.DragEvent) => void;
   onViewPurchases?: () => void;
 }) {
-  const asset = ASSETS.find((item) => item.id === assetId) ?? ASSETS[0];
-  const product: typeof PRODUCT_DETAIL_DATA[number] = PRODUCT_DETAIL_DATA[asset.id] ?? {
+  const published=usePublishedArtwork();
+  const mine=assetId===PUBLIC_ASSET_ID ? published : null;
+  const asset=mine?.asset ?? ASSETS.find(item=>item.id===assetId) ?? ASSETS[0];
+  const product: typeof PRODUCT_DETAIL_DATA[number] = mine?.product ?? PRODUCT_DETAIL_DATA[asset.id] ?? {
     slug: String(asset.id), imagePrefix: '', title: asset.title, category: asset.badge === 'A' ? 'Art' : 'Market',
     price: '판매 정보 준비 중', originalPrice: '', stats: [asset.views, asset.likes, '—'],
-    tags: [], description: '갤러리 미리보기 작품입니다. 상세 설명과 판매 파일은 아직 등록되지 않았습니다.',
-    fileInfo: [['상세 정보', '등록 준비 중']], galleryCount: 1, isPreview: true,
+    tags: [], description: '', fileInfo: [], galleryCount: previewGalleryCount(asset.id), isPreview: true,
   };
   const displayTitle = asset.title || product.title;
+  const [loadError, setLoadError] = useState(false);
   const recommended = [5, 2, 1, 6]
     .map((id) => ASSETS.find((item) => item.id === id))
     .filter(Boolean) as typeof ASSETS;
 
-  const gallery = PRODUCT_IMAGE_ORDER[asset.id] ?? Array.from({ length: product.galleryCount }, (_, index) => index + 1);
-  const [heroOrder, ...detailOrders] = gallery;
-  const [activeMobileSlide, setActiveMobileSlide] = useState(0);
+  const orders = PRODUCT_IMAGE_ORDER[asset.id] ?? Array.from({ length: product.galleryCount }, (_, index) => index + 1);
+  const imageFor = (order: number) => mine?.images[order - 1] ??
+    gallerySource(asset.id, asset.image, product.imagePrefix, order);
+  const cover = imageFor(orders[0]);
+  const gallery = productGallery(orders, !!previewFile(assetId));
+  const mobileCover = mine ? cover : asset.image;
+  const desktopFrame = mine?.publication.coverFrames?.desktop ?? (mine && recommendFrame(cover, "desktop", mine.publication.category));
+  const [desktopGallery, setDesktopGallery] = useState(() => window.matchMedia("(min-width: 64rem)").matches);
+  const modelSlotRef = useRef<HTMLDivElement>(null);
+  const [modelVisible, setModelVisible] = useState(false);
   const [isDesktopInfoPanelCollapsed, setIsDesktopInfoPanelCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('neopoly_product_detail_panel_collapsed') === 'true';
   });
-  const mobileGalleryRef = useRef<HTMLDivElement>(null);
-  const mobileThumbnailRailRef = useRef<HTMLDivElement>(null);
   const desktopInfoRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -3003,161 +2887,104 @@ function ProductDetailPage({
     );
   }, [isDesktopInfoPanelCollapsed]);
 
+  // Older shared viewer links may still carry the optional query parameter.
   useEffect(() => {
-    setActiveMobileSlide(0);
-    mobileGalleryRef.current?.scrollTo({ left: 0 });
-    mobileThumbnailRailRef.current?.scrollTo({ left: 0 });
-  }, [asset.id]);
+    const url = new URL(location.href);
+    if (!url.searchParams.has("view3d")) return;
+    url.searchParams.delete("view3d");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
+
+  // Match the gallery's lg breakpoint so only one WebGL canvas is mounted.
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 64rem)");
+    const sync = () => setDesktopGallery(query.matches);
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
+  // Start with the cover. Load the model once the reader reaches it and
+  // preserve the camera if they scroll away and return.
+  useEffect(() => {
+    const node = modelSlotRef.current;
+    if (!node || modelVisible) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setModelVisible(true);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [desktopGallery, modelVisible]);
 
   // Each gallery image carries the picture that is actually shown, so dragging a lower detail
   // image to the dock saves that image instead of the product thumbnail a second time.
   const dragGalleryImage = (event: React.DragEvent<HTMLElement>) => {
-    const shown = event.currentTarget.querySelector("img")?.getAttribute("src");
+    const shown = event.currentTarget.querySelector("img:not([aria-hidden])")?.getAttribute("src");
     onAssetDragStart?.(shown ? { ...asset, image: shown } : asset, event);
   };
 
-  const moveMobileGallery = (nextIndex: number) => {
-    const galleryElement = mobileGalleryRef.current;
-    if (!galleryElement) return;
-
-    const boundedIndex = Math.min(Math.max(nextIndex, 0), gallery.length - 1);
-    galleryElement.scrollTo({
-      left: boundedIndex * galleryElement.clientWidth,
-      behavior: "smooth",
-    });
-    setActiveMobileSlide(boundedIndex);
-  };
-
-  useEffect(() => {
-    const thumbnailRail = mobileThumbnailRailRef.current;
-    const activeThumbnail = thumbnailRail?.querySelector<HTMLElement>(
-      `[data-thumbnail-index="${activeMobileSlide}"]`,
-    );
-    if (!thumbnailRail || !activeThumbnail) return;
-
-    const centeredScrollPosition =
-      activeThumbnail.offsetLeft - (thumbnailRail.clientWidth - activeThumbnail.clientWidth) / 2;
-    thumbnailRail.scrollTo({
-      left: Math.max(0, centeredScrollPosition),
-      behavior: "smooth",
-    });
-  }, [activeMobileSlide]);
+  const modelSlot = (
+    <div key="model" ref={modelSlotRef} className="np-gallery-model" aria-label="3D 모델"
+      onWheelCapture={event => {
+        // Keep the phone preview scrollable with a trackpad, even over the canvas.
+        if (!desktopGallery && !event.ctrlKey && !event.currentTarget.querySelector(".is-wide")) event.stopPropagation();
+      }}>
+      {modelVisible && !loadError ? (
+        <ArtworkViewer key={assetId} id={assetId} title={displayTitle} loading="detail"
+          onError={() => setLoadError(true)} />
+      ) : (
+        <ModelPoster id={assetId} failed={loadError} onClick={() => setLoadError(false)} />
+      )}
+    </div>
+  );
 
   return (
     <main className="np-product-detail flex-1 overflow-x-clip bg-[#08090B]">
       <div className={PRODUCT_DETAIL_CONTAINER_CLASS}>
-        <button
-          onClick={onNavigateHome}
-          className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-md text-[14px] font-medium text-text-secondary transition hover:text-brand-primary lg:hidden"
-        >
-          <ChevronRight className="h-4 w-4 rotate-180" />
-          Discover로 돌아가기
-        </button>
-
-        <div
-          draggable
-          onDragStart={dragGalleryImage}
-          className="np-product-media group relative left-1/2 mb-6 hidden h-[clamp(360px,32.6vw,600px)] w-screen -translate-x-1/2 overflow-hidden border-y border-[#1F2329] bg-[#0A0B0D] lg:block"
-        >
-          <SmartProductImage
-            candidates={detailImageCandidates(product, asset.id, heroOrder)}
-            fallback={productFallbackImage(asset.id, heroOrder, asset.image)}
-            alt={displayTitle}
-            className="h-full w-full object-cover"
-          />
-        </div>
-
-        <section className="relative -mx-4 mb-5 w-[calc(100%+2rem)] md:-mx-6 md:w-[calc(100%+3rem)] lg:hidden" aria-label={`${displayTitle} 이미지 갤러리`}>
-          <div
-            ref={mobileGalleryRef}
-            onScroll={(event) => {
-              const slideWidth = event.currentTarget.clientWidth;
-              if (!slideWidth) return;
-              const nextIndex = Math.round(event.currentTarget.scrollLeft / slideWidth);
-              setActiveMobileSlide((currentIndex) => currentIndex === nextIndex ? currentIndex : nextIndex);
-            }}
-            className="scrollbar-hide flex aspect-video w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain scroll-smooth"
+        <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-1 lg:hidden">
+          <button
+            onClick={onNavigateHome}
+            className="inline-flex min-h-11 items-center gap-1 rounded-md text-[14px] leading-6 text-text-secondary transition hover:text-brand-primary"
           >
-            {gallery.map((order, index) => (
-              <div
-                key={order}
-                className="np-product-media np-product-carousel-slide group relative h-full w-full shrink-0 snap-center overflow-hidden bg-[#0A0B0D]"
-                aria-label={`${gallery.length}개 중 ${index + 1}번째 이미지`}
-              >
-                <SmartProductImage
-                  candidates={detailImageCandidates(product, asset.id, order)}
-                  fallback={productFallbackImage(asset.id, order, asset.image)}
-                  alt=""
-                  className="absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-xl"
-                  draggable={false}
-                  ariaHidden
-                />
-                <span
-                  className="pointer-events-none absolute inset-0 bg-black/25"
-                  aria-hidden="true"
-                />
-                <SmartProductImage
-                  candidates={detailImageCandidates(product, asset.id, order)}
-                  fallback={productFallbackImage(asset.id, order, asset.image)}
-                  alt={index === 0 ? displayTitle : `${displayTitle} detail ${order}`}
-                  className="relative z-[1] h-full w-full object-contain"
-                  draggable={false}
-                />
-                <div className="absolute right-2 top-2 z-[2] flex gap-1.5">
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onQuickCollect?.("references", { ...asset, image: event.currentTarget.closest('.np-product-carousel-slide')?.querySelector<HTMLImageElement>('img:not([aria-hidden])')?.currentSrc || asset.image });
-                    }}
-                    className="np-product-media-action np-product-mobile-media-action min-h-8 rounded-md border px-2.5 py-1 text-[12px] font-medium backdrop-blur transition md:min-h-9 md:px-3 md:text-[14px]"
-                  >
-                    레퍼런스
-                  </button>
-                  <button
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onQuickCollect?.("notes", { ...asset, image: event.currentTarget.closest('.np-product-carousel-slide')?.querySelector<HTMLImageElement>('img:not([aria-hidden])')?.currentSrc || asset.image });
-                    }}
-                    className="np-product-media-action np-product-mobile-media-action min-h-8 rounded-md border px-2.5 py-1 text-[12px] font-medium backdrop-blur transition md:min-h-9 md:px-3 md:text-[14px]"
-                  >
-                    메모
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {gallery.length > 1 && (
-            <div
-              ref={mobileThumbnailRailRef}
-              className="np-product-thumbnail-rail scrollbar-hide flex touch-pan-x snap-x snap-proximity gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-2.5 scroll-smooth md:gap-2 md:px-6 md:py-3"
-              role="group"
-              aria-label="상세 이미지 선택"
-            >
-              {gallery.map((order, index) => (
+            <ChevronRight className="h-4 w-4 rotate-180" />
+            Discover로 돌아가기
+          </button>
+          {onQuickCollect && (
+            <div className="flex gap-1.5">
+              {(["references", "notes"] as const).map(target => (
                 <button
-                  key={order}
+                  key={target}
                   type="button"
-                  aria-pressed={index === activeMobileSlide}
-                  aria-label={`${gallery.length}개 중 ${index + 1}번째 이미지 보기`}
-                  data-active={index === activeMobileSlide}
-                  data-thumbnail-index={index}
-                  onClick={() => moveMobileGallery(index)}
-                  className="np-product-gallery-thumbnail relative h-11 w-14 shrink-0 snap-center overflow-hidden rounded-md border-2 md:h-14 md:w-[72px]"
+                  onClick={() => onQuickCollect(target, { ...asset, image: mobileCover })}
+                  className="min-h-9 rounded-md border border-border-primary bg-surface-primary px-2.5 text-[14px] leading-6 text-text-secondary transition hover:text-brand-primary"
                 >
-                  <SmartProductImage
-                    candidates={detailImageCandidates(product, asset.id, order)}
-                    fallback={productFallbackImage(asset.id, order, asset.image)}
-                    alt={`${displayTitle} ${index + 1}번째 이미지 썸네일`}
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                  />
-                  <span className="np-product-gallery-thumbnail-veil absolute inset-0" aria-hidden="true" />
+                  {target === "references" ? "레퍼런스" : "메모"}
                 </button>
               ))}
             </div>
           )}
-        </section>
+        </div>
+
+        {desktopGallery ? (
+          <div
+            draggable
+            onDragStart={dragGalleryImage}
+            className={`np-product-media group relative left-1/2 mb-6 w-screen -translate-x-1/2 overflow-hidden border-y border-[#1F2329] bg-[#0A0B0D] ${product.isPreview || mine ? "aspect-[3/1]" : "h-[clamp(360px,32.6vw,600px)]"}`}
+          >
+            <img
+              {...responsiveImage(cover, frameSizes(cover, FRAME_RATIOS.desktop, desktopFrame))}
+              style={desktopFrame ? frameStyle(desktopFrame) : undefined}
+              alt={displayTitle}
+              fetchPriority="high"
+              className="h-full w-full object-cover"
+            />
+          </div>
+        ) : (
+          <MobileGallery id={asset.id} title={displayTitle} model={modelSlot}
+            category={mine?.publication.category ?? (assetMatchesCategory(asset.id, "character") ? "캐릭터" : "")}
+            sources={gallery.map((order, index) => order === "model" ? null : index ? imageFor(order) : mobileCover)}
+            frame={mine?.publication.coverFrames?.mobile} sheets={mine?.publication.sheetViews}
+            onSave={onQuickCollect ? (target, image) => onQuickCollect(target, { ...asset, image }) : undefined} />
+        )}
 
         {isDesktopInfoPanelCollapsed && (
           <button
@@ -3190,17 +3017,19 @@ function ProductDetailPage({
           }`}
         >
           <section className="hidden min-w-0 space-y-3 lg:block">
-            {detailOrders.map((order) => (
+            {desktopGallery && gallery.slice(1).map((order) => order === "model" ? (desktopGallery && modelSlot) : (
               <div
                 key={order}
                 draggable
                 onDragStart={dragGalleryImage}
                 className="np-product-media group relative overflow-hidden rounded-lg border border-[#1F2329] bg-[#0A0B0D]"
               >
-                <SmartProductImage
-                  candidates={detailImageCandidates(product, asset.id, order)}
-                  fallback={productFallbackImage(asset.id, order, asset.image)}
-                  alt={`${displayTitle} detail ${order}`}
+                <img
+                  {...responsiveImage(imageFor(order), isDesktopInfoPanelCollapsed ? "100vw" : "calc(100vw - 380px)")}
+                  {...imageDimensions(imageFor(order))}
+                  loading="lazy"
+                  decoding="async"
+                  alt={product.isPreview ? `${displayTitle} ${galleryViewName(asset.id, order)}` : `${displayTitle} 상세 이미지 ${order}`}
                   className="h-auto w-full object-contain"
                 />
               </div>
@@ -3221,13 +3050,14 @@ function ProductDetailPage({
                 asset={asset}
                 product={product}
                 displayTitle={displayTitle}
+                onManageWork={onManageWork}
                 onNavigateHome={onNavigateHome}
                 onViewPurchases={onViewPurchases}
                 onCollapseInfoPanel={() => setIsDesktopInfoPanelCollapsed(true)}
               />
-              {product.category === 'Market' && !product.isPreview && <ProductLicensePanel />}
+              {!mine && product.category === 'Market' && !product.isPreview && <ProductLicensePanel />}
               <ProductStatsPanel stats={product.stats} isArt={product.category === 'Art' || product.isPreview} />
-              <ProductInfoPanel product={product} />
+              {!product.isPreview && <ProductInfoPanel product={product} />}
             </div>
           </aside>
         </div>
@@ -3245,7 +3075,7 @@ function ProductDetailPage({
                 onDragStart={(event) => onAssetDragStart?.(item, event)}
                 className="np-product-recommend-card overflow-hidden rounded-lg border border-[#242832] bg-[#101215] text-left transition hover:border-brand-primary/50"
               >
-                <img src={item.image} alt={item.title} className="aspect-[16/10] w-full object-cover" referrerPolicy="no-referrer" />
+                <img loading="lazy" decoding="async" {...responsiveImage(item.image)} alt={item.title} className="aspect-[16/10] w-full object-cover" referrerPolicy="no-referrer" />
                 <div className="np-product-recommend-info border-t border-[#262A31] bg-[#15171D] p-4">
                   <span className="mb-2.5 inline-flex rounded-sm bg-brand-primary px-2 py-0.5 text-[14px] font-medium text-bg-dark">
                     {item.badge === 'A' ? 'Art' : 'Market'}
@@ -3469,7 +3299,7 @@ function BoardPage({
                 }`}
               >
                 <img
-                  src={board.image}
+                  loading="lazy" {...responsiveImage(board.image)}
                   alt=""
                   className="h-11 w-11 shrink-0 rounded object-cover"
                   referrerPolicy="no-referrer"
@@ -3597,7 +3427,7 @@ function BoardPage({
         {note.images.slice(0, 3).map((image) => (
           <img
             key={image}
-            src={image}
+            loading="lazy" {...responsiveImage(image)}
             alt=""
             className="h-24 min-w-0 w-full rounded object-cover"
             referrerPolicy="no-referrer"
@@ -3675,7 +3505,7 @@ function BoardPage({
                 {note.images.map((image, index) => (
                   <img
                     key={`${image}-${index}`}
-                    src={image}
+                    loading="lazy" {...responsiveImage(image)}
                     alt={`${note.title} image ${index + 1}`}
                     className="aspect-[4/3] w-full rounded-lg object-cover"
                     referrerPolicy="no-referrer"
@@ -3759,7 +3589,7 @@ function BoardPage({
               >
                 <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-md bg-[#08090B]">
                   <img
-                    src={board.image}
+                    loading="lazy" {...responsiveImage(board.image)}
                     alt=""
                     className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
                     referrerPolicy="no-referrer"
@@ -4105,9 +3935,6 @@ function CreatorInquiryDialog({
             >
               <fieldset>
                 <legend className="text-[14px] font-medium text-white">문의 유형</legend>
-                <p className="mt-1 text-[12px] leading-[18px] text-text-tertiary">
-                  제작자별 문의 유형 시연입니다. 실제 계정 설정 연동은 준비 중입니다.
-                </p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-3">
                   {availableOptions.map((option) => {
                     const Icon = option.icon;
@@ -4146,7 +3973,7 @@ function CreatorInquiryDialog({
                 className="np-creator-inquiry-textarea mt-2 w-full resize-none rounded-lg border border-border-primary bg-[#0A0B0D] px-3.5 py-3 text-[14px] leading-6 text-white outline-none transition placeholder:text-text-tertiary focus:border-brand-primary"
               />
               <div className="mt-1 flex items-center justify-between gap-3 text-[12px] leading-[18px] text-text-tertiary">
-                <span>MVP · 실제 전송 없이 이 기기에 저장합니다.</span>
+                <span>이 기기에만 저장되며 작가에게 전송되지 않습니다.</span>
                 <span className="shrink-0">{message.length}/1000</span>
               </div>
 
@@ -4178,6 +4005,7 @@ function ProductPurchasePanel({
   asset,
   product,
   displayTitle,
+  onManageWork,
   onNavigateHome,
   onViewPurchases,
   onCollapseInfoPanel,
@@ -4185,6 +4013,7 @@ function ProductPurchasePanel({
   asset: any;
   product: typeof PRODUCT_DETAIL_DATA[number];
   displayTitle: string;
+  onManageWork: () => void;
   onNavigateHome: () => void;
   onViewPurchases?: () => void;
   onCollapseInfoPanel?: () => void;
@@ -4304,12 +4133,15 @@ function ProductPurchasePanel({
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <img src={PROFILE_IMAGE} alt="" className="h-10 w-10 rounded-full bg-white object-cover" />
+          <img {...responsiveImage(asset.avatar, "48px")} alt="" className="h-10 w-10 rounded-full bg-white object-cover" />
           <div>
             <p className="text-[14px] font-medium text-white">{asset.author}</p>
-            <p className="text-[14px] text-text-tertiary">3D Character Artist</p>
+            {!product.isPreview && <p className="text-[14px] text-text-tertiary">3D Character Artist</p>}
           </div>
         </div>
+        {asset.id === PUBLIC_ASSET_ID ? (
+          <button onClick={onManageWork} className="mt-4 min-h-11 w-full rounded-lg bg-brand-primary text-[14px] font-semibold text-black">내 작품 관리</button>
+        ) : <>
         <div className="mt-4 grid grid-cols-2 gap-2 text-[14px] text-text-tertiary">
           <span>{'\uC791\uD488 \uC218'}</span>
           <span className="text-right text-text-secondary">8{'\uAC1C'}</span>
@@ -4319,6 +4151,7 @@ function ProductPurchasePanel({
         <button onClick={toggleFollow} aria-pressed={isFollowing} className="np-product-secondary-action mt-4 min-h-11 w-full rounded-md bg-[#3A3A3A] py-2.5 text-[14px] font-medium text-white transition hover:bg-[#4A4A4A]">
           {isFollowing ? '팔로잉' : '팔로우'}
         </button>
+        </>}
       </div>
 
       {isArt ? (
@@ -4388,7 +4221,7 @@ function ProductPurchasePanel({
         </div>
       )}
 
-      <p aria-live="polite" className="text-[12px] leading-[18px] text-text-secondary">{actionMessage || 'MVP · 찜·팔로잉은 이 기기에 저장되며 작가 통계는 샘플입니다.'}</p>
+      <p aria-live="polite" className="text-[12px] leading-[18px] text-text-secondary empty:sr-only">{actionMessage}</p>
       <AnimatePresence>
         {isCreatorInquiryOpen && (
           <CreatorInquiryDialog
@@ -4492,7 +4325,7 @@ function SidebarProject({ title, thumb, status, progress }: any) {
   return (
     <div className="flex items-center gap-4 group cursor-pointer py-4 border-b border-[#161618] last:border-0">
       <div className="w-24 h-24 shrink-0 rounded-lg bg-surface-secondary overflow-hidden border border-border-soft shadow-inner">
-        <img src={thumb} alt="" className="w-full h-full object-cover transition-all duration-300 ease-in-out group-hover:scale-[1.007]" referrerPolicy="no-referrer" />
+        <img loading="lazy" {...responsiveImage(thumb)} alt="" className="w-full h-full object-cover transition-all duration-300 ease-in-out group-hover:scale-[1.007]" referrerPolicy="no-referrer" />
       </div>
       <div className="flex-1 min-w-0 space-y-2">
         <div className="flex justify-between items-start gap-2">
@@ -4590,8 +4423,10 @@ function DiscoverSection({
     return Number.isFinite(parsed) ? parsed : fallback;
   };
 
+  const published = usePublishedArtwork();
+  const available = published ? [published.asset,...ASSETS] : ASSETS;
   const getAssetFilterMeta = (asset: typeof ASSETS[number]) => {
-    const data = PRODUCT_DETAIL_DATA[asset.id];
+    const data = asset.id===PUBLIC_ASSET_ID ? published?.product : PRODUCT_DETAIL_DATA[asset.id];
     const isMarket = asset.badge === 'M';
     const price = data && isMarket ? parseWonAmount(data.price) : 0;
     const polyValue = Number(data?.fileInfo.find(([label]) => label === '폴리곤 수')?.[1].replace(/[^0-9]/g, '')) || 0;
@@ -4634,21 +4469,21 @@ function DiscoverSection({
   const activeTabIndex = tabs.indexOf(activeTab);
   const tabAssets = (() => {
     if (activeTabIndex === 0) {
-      return ASSETS;
+      return available;
     }
     if (activeTabIndex === 1) {
-      return ASSETS.filter((asset) => asset.badge === 'M');
+      return available.filter((asset) => asset.badge === 'M');
     }
     if (activeTabIndex === 2) {
-      return ASSETS.filter((asset) => asset.badge === 'A');
+      return available.filter((asset) => asset.badge === 'A');
     }
     if (activeTabIndex === 3) {
-      return [...ASSETS].sort((a, b) => b.id - a.id);
+      return [...available].sort((a, b) => b.id - a.id);
     }
-    return ASSETS.filter((asset) => followingAuthors.includes(asset.author));
+    return available.filter((asset) => followingAuthors.includes(asset.author));
   })();
   const discoverAssets = tabAssets
-    .filter((asset) => assetMatchesCategory(asset.id, activeCategory))
+    .filter((asset) => assetMatchesCategory(asset.id===PUBLIC_ASSET_ID ? 2 : asset.id, activeCategory))
     .filter(assetMatchesAdvancedFilters);
 
   const toggleFilter = (list: string[], setList: (v: string[]) => void, item: string) => {
@@ -5232,7 +5067,7 @@ function ScrollToTopButton() {
           exit={{ opacity: 0, scale: 0.8 }}
           onClick={scrollToTop}
           aria-label="페이지 맨 위로 이동"
-          className="group fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] right-4 z-[100] rounded-full border border-border-primary/50 bg-surface-primary p-3 text-text-secondary shadow-lg transition-colors hover:border-brand-primary/50 hover:bg-[#22252B] hover:text-brand-primary sm:bottom-8 sm:right-6"
+          className="np-top-button group fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] right-4 z-[100] rounded-full border border-border-primary/50 bg-surface-primary p-3 text-text-secondary shadow-lg transition-colors hover:border-brand-primary/50 hover:bg-[#22252B] hover:text-brand-primary sm:bottom-8 sm:right-6"
         >
           <ArrowUp className="h-5 w-5 transition-transform group-hover:-translate-y-0.5 sm:h-6 sm:w-6" />
         </motion.button>
@@ -5270,7 +5105,7 @@ type AppRoute = {
 };
 
 const isValidProductId = (productId: number) =>
-  Number.isInteger(productId) && ASSETS.some((asset) => asset.id === productId);
+  productId===PUBLIC_ASSET_ID || (Number.isInteger(productId) && ASSETS.some((asset) => asset.id === productId));
 
 const readSavedProductId = () => {
   try {
@@ -5313,6 +5148,18 @@ const activeNavForPage = (page: PageType) => {
 };
 
 export default function App() {
+  const mobile=useMobileMode();
+  const [phone,setPhone]=useState(false);
+  const [confirmReset,setConfirmReset]=useState(false);
+  const published=usePublication();
+  useEffect(()=>{
+    if(!isPhonePreview())return;
+    const dismiss=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"&&!e.defaultPrevented&&!document.querySelector('[role=dialog], .np-art-viewer.is-wide')) window.parent.postMessage("close-phone",location.origin);
+    };
+    document.addEventListener("keydown",dismiss);
+    return ()=>document.removeEventListener("keydown",dismiss);
+  },[]);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const isThemeTransitioningRef = useRef(false);
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -5326,7 +5173,8 @@ export default function App() {
   });
   
   const [currentPage, setCurrentPage] = useState<PageType>(() => parseAppRoute(window.location.hash, readSavedProductId()).page);
-  const [resumedProject, setResumedProject] = useState<ResumedProject | null>(() => readResumedProject(window.sessionStorage));
+  const [resumedProject, setResumedProject] = useState<ResumedProject | null>(() => readResumedProject(workflowStorage()));
+  const [modelGenerationRun, setModelGenerationRun] = useState(0);
   const [visitedModelingWorkflowPages, setVisitedModelingWorkflowPages] = useState<Set<PageType>>(
     () => new Set(isPersistentModelingWorkflowPage(currentPage) ? [currentPage] : []),
   );
@@ -5335,6 +5183,9 @@ export default function App() {
   const [selectedProductId, setSelectedProductId] = useState<number>(() =>
     parseAppRoute(window.location.hash, readSavedProductId()).productId,
   );
+  const ownDetail=currentPage==='product_detail' && selectedProductId===PUBLIC_ASSET_ID;
+  const unavailable=ownDetail && (!published || published.status==='review');
+  useEffect(()=>{if(unavailable)setCurrentPage('uploads')},[unavailable]);
   const [focusedProjectId, setFocusedProjectId] = useState<number | null>(null);
   const [focusedBoardView, setFocusedBoardView] = useState<"all" | "notes" | "references">("all");
   const mainPanelRef = useRef<HTMLDivElement>(null);
@@ -5395,9 +5246,11 @@ export default function App() {
 
   useEffect(() => {
     const nextHash = createAppHash(currentPage, selectedProductId);
-    const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    const nextUrl = new URL(window.location.href);
+    if (nextUrl.hash !== nextHash) nextUrl.searchParams.delete("view3d");
+    nextUrl.hash = nextHash;
 
-    if (!hasInitializedHistoryRef.current) {
+    if (!hasInitializedHistoryRef.current || isPhonePreview()) {
       hasInitializedHistoryRef.current = true;
       if (window.location.hash !== nextHash) {
         window.history.replaceState({ page: currentPage, productId: selectedProductId }, '', nextUrl);
@@ -5560,11 +5413,11 @@ export default function App() {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [showGuideHint, setShowGuideHint] = useState(() => shouldShowOnboardingHint());
   const guideSourceRef = useRef<GuideSource>('header');
-  const dismissGuideHint = () => {
+  const dismissGuideHint = React.useCallback(() => {
     if (!showGuideHint) return;
     setShowGuideHint(false);
     try { markOnboardingHintDismissed(window.localStorage); } catch { /* optional hint */ }
-  };
+  }, [showGuideHint]);
   const focusGuideEntry = (source: GuideSource) => {
     const selectors = source === 'menu'
       ? ['[aria-label="모바일 메뉴 열기"]', '[aria-label="시작 가이드 열기"]']
@@ -5672,7 +5525,7 @@ export default function App() {
     setSelectedProductId(assetId);
     localStorage.setItem('neopoly_selected_product_id', String(assetId));
     setCurrentPage('product_detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   const returnToDiscover = () => {
@@ -5698,7 +5551,7 @@ export default function App() {
   };
 
   const changeResumedProject = (project: ResumedProject | null) => {
-    writeResumedProject(window.sessionStorage, project);
+    writeResumedProject(workflowStorage(), project);
     setResumedProject(project);
     // Kept-alive stage pages still hold the previous project's state.
     setVisitedModelingWorkflowPages(new Set());
@@ -5707,10 +5560,19 @@ export default function App() {
   // Leaving the workflow ends the continued project; its name must not follow another one.
   useEffect(() => {
     if (resumedProject && ['studio', 'projects', 'full_workflow'].includes(currentPage)) changeResumedProject(null);
+    if (!isPersistentModelingWorkflowPage(currentPage)) {
+      setVisitedModelingWorkflowPages(previous => previous.size ? new Set() : previous);
+    }
   }, [currentPage, resumedProject]);
 
   const navigateModelingWorkflow = (page: string) => {
     const nextPage = page as PageType;
+    setActiveNav(activeNavForPage(nextPage));
+    // The cached viewer survives a trip back to turnaround. Only a fresh
+    // generation request should start a new sequence on the way forward.
+    if (nextPage === 'modeling_generation' && workflowStorage().getItem(MODEL_GENERATION_REQUEST_KEY) !== null) {
+      setModelGenerationRun(run => run + 1);
+    }
     if (isPersistentModelingWorkflowPage(nextPage)) {
       setVisitedModelingWorkflowPages((current) => {
         if (current.has(nextPage)) return current;
@@ -5719,10 +5581,13 @@ export default function App() {
         return next;
       });
     }
+    if(nextPage==='projects')setFocusedProjectId(null);
     setCurrentPage(nextPage);
   };
 
   const handleHeaderNavigate = (page: PageType) => {
+    setActiveNav(activeNavForPage(page));
+    setIsPanelOpen(false);
     if (page === 'board') {
       setFocusedBoardView('all');
     }
@@ -5736,11 +5601,14 @@ export default function App() {
   return (
     <ResumedProjectContext.Provider value={resumedProject}>
     <div className="flex min-h-dvh flex-col bg-bg-dark font-sans selection:bg-brand-primary/30 scroll-smooth">
+      {phone && <PhonePreview onClose={()=>setPhone(false)}/>}
+      {confirmReset && <ResetDialog onClose={()=>setConfirmReset(false)} onReset={()=>{setConfirmReset(false);if(ownDetail)setCurrentPage("home");}}/>}
+      <PublicationDialog onView={()=>openProductDetail(PUBLIC_ASSET_ID)} onManage={()=>setCurrentPage("uploads")}/>
       {storageError && <div role="alert" className="fixed inset-x-3 top-3 z-[500] mx-auto flex max-w-[600px] items-center gap-3 rounded-lg border border-red-400 bg-surface-primary p-4 text-[14px] text-text-primary shadow-sm">
         <span className="flex-1">변경 사항을 저장하지 못했습니다. 브라우저 저장 공간 또는 저장 허용 설정을 확인해 주세요.</span>
         <button onClick={() => setStorageError(false)} aria-label="저장 오류 안내 닫기" className="p-2"><X className="h-4 w-4" /></button>
       </div>}
-      <Header
+      <Header showPhone={()=>setPhone(true)} resetDemo={()=>setConfirmReset(true)}
         profile={userProfile}
         onOpenProduct={openProductDetail}
         onNavigate={(page) => handleHeaderNavigate(page as PageType)}
@@ -5752,11 +5620,12 @@ export default function App() {
         onOpenGuide={openGuide}
         showGuideHint={currentPage === 'home' && showGuideHint && !isGuideOpen && !isPanelOpen}
         onDismissGuideHint={(source) => { dismissGuideHint(); focusGuideEntry(source); }}
+        onExpireGuideHint={dismissGuideHint}
       />
       {isGuideOpen && <OnboardingGuide onClose={closeGuide} />}
       
       {currentPage === 'uploads' ? (
-        <ContentManagementPage onNavigate={(page) => setCurrentPage(page as PageType)} />
+        <ContentManagementPage onViewPublication={()=>openProductDetail(PUBLIC_ASSET_ID)} onNavigate={(page) => setCurrentPage(page as PageType)} />
       ) : currentPage === 'purchases' ? (
         <PurchasedAssetsPage />
       ) : currentPage === 'favorites' ? (
@@ -5770,7 +5639,7 @@ export default function App() {
           onEditNote={openQuickNote}
         />
       ) : currentPage === 'projects' ? (
-        <ProjectPage onNavigate={(page) => setCurrentPage(page as PageType)} selectedProjectId={focusedProjectId ?? undefined} />
+        <ProjectPage onNavigate={navigateModelingWorkflow} onResumeProject={changeResumedProject} onViewProduct={openProductDetail} selectedProjectId={focusedProjectId ?? undefined} />
       ) : currentPage === 'note-editor' ? (
         <NoteEditorPage key={editingNote?.id ?? "new"} onNavigate={() => openBoardPage("notes")} initialNote={editingNote} />
       ) : currentPage === 'settings' ? (
@@ -5782,23 +5651,26 @@ export default function App() {
           onNavigate={(page) => setCurrentPage(page as PageType)}
         />
       ) : currentPage === 'studio' ? (
-        <AIStudioPage onNavigate={(page) => setCurrentPage(page as PageType)} onOpenProject={openProjectsPage} />
+        <AIStudioPage onNavigate={navigateModelingWorkflow} onOpenProject={openProjectsPage} onResumeProject={changeResumedProject} />
+      ) : mobile && currentPage==='modeling_generation' ? (
+        <MobileLimit go={navigateModelingWorkflow}/>
       ) : isPersistentModelingWorkflowPage(currentPage) ? (
         <div className="flex-1">
           {visitedModelingWorkflowPages.has('turnaround') && (
             <div className={currentPage === 'turnaround' ? 'block' : 'hidden'} aria-hidden={currentPage !== 'turnaround'}>
-              <TurnaroundPage onNavigate={navigateModelingWorkflow} />
+              <TurnaroundPage key={[resumedProject?.id, readFlow().studioId ?? 2, readFlow().selectedGridImage ?? 0].join("-")} onNavigate={navigateModelingWorkflow} />
             </div>
           )}
-          {visitedModelingWorkflowPages.has('modeling_generation') && (
+          {!mobile && visitedModelingWorkflowPages.has('modeling_generation') && (
             <div className={currentPage === 'modeling_generation' ? 'block' : 'hidden'} aria-hidden={currentPage !== 'modeling_generation'}>
-              <ModelingGenerationPage onNavigate={navigateModelingWorkflow} />
+              <ModelingGenerationPage key={`${readFlow().studioId ?? 2}-${modelGenerationRun}`} onNavigate={navigateModelingWorkflow} />
             </div>
           )}
         </div>
       ) : currentPage === 'product_detail' ? (
-        <ProductDetailPage
+        !unavailable && <ProductDetailPage key={selectedProductId}
           assetId={selectedProductId}
+          onManageWork={() => setCurrentPage('uploads')}
           onNavigateHome={returnToDiscover}
           onOpenProduct={openProductDetail}
           onQuickCollect={handleQuickCollect}
@@ -5842,7 +5714,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 50 }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center sm:bottom-8"
+              className="np-panel-open fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center sm:bottom-8"
             >
               <button
                 onClick={() => {
@@ -5897,7 +5769,7 @@ export default function App() {
                         className="bg-surface-primary/80 hover:bg-surface-primary border border-border-primary/20 rounded-[10px] p-2.5 transition-colors flex min-w-0 flex-col gap-3 md:max-xl:gap-2 group cursor-pointer hover:border-border-primary/60 shadow-[0_4px_12px_rgba(0,0,0,0.15)] text-left"
                       >
                         <div className="w-full aspect-[16/10] md:max-xl:aspect-auto md:max-xl:h-[clamp(88px,11dvh,112px)] rounded-[6px] overflow-hidden bg-bg-secondary relative border border-border-primary/10">
-                          <img src={project.image} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-100 group-hover:opacity-90" referrerPolicy="no-referrer" />
+                          <img loading="lazy" {...responsiveImage(project.image)} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-100 group-hover:opacity-90" referrerPolicy="no-referrer" />
                         </div>
                         <div className="space-y-1.5 min-w-0">
                           <p className="text-[15px] font-medium text-text-primary group-hover:text-brand-primary transition-colors truncate">{project.title}</p>
@@ -5977,7 +5849,7 @@ export default function App() {
                       >
                         <div className="absolute inset-0 z-0">
                           <img 
-                            src={board.image} 
+                            loading="lazy" {...responsiveImage(board.image)}
                             alt="" 
                             className="np-panel-reference-image w-full h-full object-cover opacity-[0.32] transition-transform duration-300 group-hover:scale-100 group-hover:opacity-90"
                             referrerPolicy="no-referrer" 

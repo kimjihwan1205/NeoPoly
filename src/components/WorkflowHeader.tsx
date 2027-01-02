@@ -23,18 +23,16 @@ export default function WorkflowHeader({
   className = "",
 }: WorkflowHeaderProps) {
   const resumed = useContext(ResumedProjectContext);
-  // The prompt holds the project's own text and references; later stages show prepared samples.
-  const isSample = resumed && !resumed.hasOwnResults && currentStep !== "prompt";
   const resumedLabel = resumed && (
     <p className="truncate text-[12px] leading-[18px] text-neutral-400">
-      {resumed.name}{isSample && " · 결과는 시연용 샘플"}
+      {resumed.name}
     </p>
   );
   return (
     <header className={`${WORKFLOW_HEADER_CLASS} ${className}`}>
       <div className={`min-w-0 ${typeof title === "string" ? "" : "flex items-center gap-4"}`}>
         {typeof title === "string" ? (
-          <h1 className="truncate text-[22px] font-medium tracking-tight text-white">
+          <h1 className="truncate text-[16px] font-semibold leading-6 sm:text-[20px] sm:leading-[30px] text-white">
             {title}
           </h1>
         ) : (

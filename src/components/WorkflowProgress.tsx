@@ -21,11 +21,11 @@ export default function WorkflowProgress({
   return (
     <details className="group relative">
       <summary className="flex h-9 cursor-pointer list-none items-center gap-3 rounded-lg border border-transparent bg-transparent px-2.5 text-[14px] text-neutral-400 transition hover:bg-white/5 hover:text-white [&::-webkit-details-marker]:hidden">
-        <span className="font-medium">{progress.sectionLabel}</span>
+        <span className="hidden font-medium md:inline">{progress.sectionLabel}</span>
         <span className="text-neutral-500">
           {progress.currentNumber}/{progress.total}
         </span>
-        <span className="flex items-center gap-1">
+        <span className="hidden items-center gap-1 sm:flex">
           {definition.steps.map((step, index) => (
             <span
               key={step.id}

@@ -363,7 +363,7 @@ export default function UserProfilePage({
           <div className="bg-[#141518] rounded-[10px] border border-[#2A2E36] p-6 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#2A2E36] pb-3">
               <h3 className="text-[15px] leading-relaxed font-medium text-text-primary flex items-center gap-2">
-                <User className="w-4 h-4 text-brand-primary" /> 크리에이터 세부 사양
+                <User className="w-4 h-4 text-brand-primary" /> 프로필 정보
               </h3>
               <button
                 onClick={() => {
@@ -447,10 +447,10 @@ export default function UserProfilePage({
 
                 {/* Performance Metrics Block */}
                 <div className="bg-surface-secondary border border-border-soft p-4 rounded-lg space-y-4">
-                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">AI Studio 클라우드 등급</span>
+                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">AI Studio 크레딧</span>
                   <div className="flex items-center justify-between">
                     <span className="text-[14px] text-text-tertiary flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-brand-primary animate-pulse" /> 누적 크레딧 파이프라인
+                      <Sparkles className="w-4 h-4 text-brand-primary animate-pulse" /> 보유 크레딧
                     </span>
                     <span className="text-[15px] leading-relaxed text-brand-primary font-sans font-medium">{userProfile.credits} / 500 CC</span>
                   </div>
@@ -461,20 +461,20 @@ export default function UserProfilePage({
 
                 {/* Interactive Project Milestones or Achievements */}
                 <div className="space-y-3">
-                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">인증 뱃지 현황</span>
+                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">배지 획득 조건</span>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="flex items-center gap-2 bg-surface-secondary/60 border border-border-soft/60 px-3 py-2.5 rounded hover:border-brand-primary/20 transition-all">
                       <Award className="w-5 h-5 text-brand-primary" />
                       <div>
                         <p className="text-[15px] leading-relaxed font-medium text-text-primary">마스터 셀러</p>
-                        <p className="text-[14px] text-text-tertiary">3D 에셋 10+ 판매</p>
+                        <p className="text-[14px] text-text-tertiary">3D 에셋 10개 판매</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 bg-surface-secondary/60 border border-border-soft/60 px-3 py-2.5 rounded hover:border-brand-primary/20 transition-all">
                       <Layers className="w-5 h-5 text-[#4C88D9]" />
                       <div>
                         <p className="text-[15px] leading-relaxed font-medium text-text-primary">비주얼 파이오니어</p>
-                        <p className="text-[14px] text-text-tertiary">완성된 프로젝트 3+</p>
+                        <p className="text-[14px] text-text-tertiary">프로젝트 3개 완료</p>
                       </div>
                     </div>
                   </div>
@@ -482,7 +482,7 @@ export default function UserProfilePage({
 
                 {/* Social links */}
                 <div className="space-y-3 border-t border-border-primary/30 pt-4">
-                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">소셜 네트워크 연동</span>
+                  <span className="text-[15px] font-medium tracking-wider text-text-secondary uppercase block">소셜 링크</span>
                   <div className="flex flex-col gap-2">
                     {userProfile.instagramUrl ? (
                       <a 
@@ -497,7 +497,7 @@ export default function UserProfilePage({
                         <ExternalLink className="w-3 h-3 opacity-60" />
                       </a>
                     ) : (
-                      <p className="text-[14px] text-text-tertiary">인스타그램이 연동되지 않았습니다.</p>
+                      <p className="text-[14px] text-text-tertiary">등록한 인스타그램 링크가 없습니다.</p>
                     )}
 
                     {userProfile.youtubeUrl ? (
@@ -513,7 +513,7 @@ export default function UserProfilePage({
                         <ExternalLink className="w-3 h-3 opacity-60" />
                       </a>
                     ) : (
-                      <p className="text-[15px] text-text-tertiary">유튜브 채널이 연동되지 않았습니다.</p>
+                      <p className="text-[15px] text-text-tertiary">등록한 유튜브 링크가 없습니다.</p>
                     )}
                   </div>
                 </div>
@@ -556,7 +556,7 @@ export default function UserProfilePage({
                     <h2 className="text-[18px] font-semibold leading-snug text-text-primary tracking-tight flex items-center gap-2 font-display">
                       완료 포트폴리오 리스트 <span className="text-text-secondary font-normal text-[14px]">Completed Showcase</span>
                     </h2>
-                    <p className="text-[14px] text-text-tertiary">상업적 배포 및 스튜디오 라이브 프로덕션에서 컴파일 완료를 검증받은 고사양 마이크로 씬입니다.</p>
+                    <p className="text-[14px] text-text-tertiary">포트폴리오에 추가한 프로젝트는 이 기기에만 저장됩니다.</p>
                   </div>
                   <button
                     onClick={() => handleOpenProjectModal()}
@@ -571,7 +571,7 @@ export default function UserProfilePage({
                   <div className="min-h-[300px] bg-surface-primary/30 border border-dashed border-border-primary rounded-[10px] flex flex-col items-center justify-center text-center p-8">
                     <Layers className="w-12 h-12 text-text-tertiary opacity-30 animate-pulse mb-3" />
                     <p className="text-[15px] leading-relaxed font-medium text-text-primary">등록된 완료 프로젝트가 없습니다.</p>
-                    <p className="text-[14px] text-text-tertiary mt-1">상단의 "새 프로젝트 등록" 버튼을 눌러 당신의 3D 마일스톤 성과를 박제해 보세요!</p>
+                    <p className="text-[14px] text-text-tertiary mt-1">‘새 프로젝트 등록’을 눌러 포트폴리오를 채워 보세요.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -678,7 +678,7 @@ export default function UserProfilePage({
                     <h2 className="text-[18px] font-semibold leading-snug text-text-primary tracking-tight flex items-center gap-2 font-display">
                       내 등록 에셋 리스트 <span className="text-text-secondary font-normal text-[14px] font-sans">Registered Portfolio</span>
                     </h2>
-                    <p className="text-[14px] text-text-tertiary">스튜디오 및 메인 Discover 서칭 허브에 실시간으로 배포 연동된 나만의 3D 그래픽 파일 카탈로그입니다.</p>
+                    <p className="text-[14px] text-text-tertiary">내가 등록한 에셋을 확인할 수 있습니다.</p>
                   </div>
                   <button
                     onClick={onOpenCreationsModal}
@@ -692,8 +692,8 @@ export default function UserProfilePage({
                 {userUploadedAssets.length === 0 ? (
                   <div className="min-h-[300px] bg-surface-primary/30 border border-dashed border-border-primary rounded-[10px] flex flex-col items-center justify-center text-center p-8">
                     <ImageIcon className="w-12 h-12 text-text-tertiary opacity-30 animate-pulse mb-3" />
-                    <p className="text-[15px] leading-relaxed font-medium text-text-primary">업로드 보증된 등록 에셋이 없습니다.</p>
-                    <p className="text-[14px] text-text-tertiary mt-1">"새 에셋 올리기" 버튼을 통해 메인 Discover 마켓에 배포할 멋진 그래픽 리소스를 등록해 보세요!</p>
+                    <p className="text-[15px] leading-relaxed font-medium text-text-primary">등록한 에셋이 없습니다.</p>
+                    <p className="text-[14px] text-text-tertiary mt-1">‘새 에셋 올리기’를 눌러 작품을 등록하세요.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -730,14 +730,14 @@ export default function UserProfilePage({
                   <h2 className="text-[18px] font-semibold leading-snug text-text-primary tracking-tight flex items-center gap-2 font-display">
                     관심 등록 보관소 <span className="text-text-secondary font-normal text-[14px]">Curated Favorites</span>
                   </h2>
-                  <p className="text-[14px] text-text-tertiary">피드 레이아웃 카탈로그에서 하트(관심)를 누르신 에셋 리스트입니다. 실시간 렌더 스펙을 보관합니다.</p>
+                  <p className="text-[14px] text-text-tertiary">하트를 누른 에셋을 모아 볼 수 있습니다.</p>
                 </div>
 
                 {favoriteAssets.length === 0 ? (
                   <div className="min-h-[300px] bg-surface-primary/30 border border-dashed border-border-primary rounded-[10px] flex flex-col items-center justify-center text-center p-8">
                     <Heart className="w-12 h-12 text-text-tertiary opacity-30 animate-pulse mb-3" />
                     <p className="text-[15px] leading-relaxed font-medium text-text-primary">보관된 관심 에셋이 없습니다.</p>
-                    <p className="text-[14px] text-text-tertiary mt-1">메인 마켓 플레이스의 피드 에셋 프리뷰 하트 아이콘을 클릭하시면 이 보관소에 자동으로 영구 보관됩니다.</p>
+                    <p className="text-[14px] text-text-tertiary mt-1">마음에 드는 작품의 하트를 눌러 보세요.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4 font-sans">
@@ -908,7 +908,7 @@ export default function UserProfilePage({
 
                 {/* Artwork selection */}
                 <div className="space-y-2">
-                  <label className="text-[15px] font-medium leading-relaxed text-text-secondary">프로젝트 대표 이미지 업로드 / 무작위 매칭</label>
+                  <label className="text-[15px] font-medium leading-relaxed text-text-secondary">프로젝트 대표 이미지</label>
                   <div className="flex gap-4">
                     <button
                       type="button"
@@ -928,7 +928,7 @@ export default function UserProfilePage({
 
                     {/* Quick presets list */}
                     <div className="flex-1 flex flex-col gap-1">
-                      <span className="text-[14px] text-text-tertiary font-medium">크리에이터 데모 작품 프리셋 중 빠른 선정:</span>
+                      <span className="text-[14px] text-text-tertiary font-medium">기본 이미지 선택</span>
                       <div className="flex gap-1.5 overflow-x-auto scrollbar-hide py-0.5">
                         {projectPresets.map((pr, idx) => (
                           <button
@@ -939,7 +939,7 @@ export default function UserProfilePage({
                               projectImage === pr ? 'border-brand-primary ring-1 ring-brand-primary/50 scale-105' : 'border-border-primary hover:border-brand-primary/40'
                             }`}
                           >
-                            <img referrerPolicy="no-referrer" src={pr} alt="" className="w-full h-full object-cover" />
+                            <img referrerPolicy="no-referrer" src={pr} alt={`기본 이미지 ${idx + 1}`} className="w-full h-full object-cover" />
                           </button>
                         ))}
                       </div>
@@ -947,8 +947,8 @@ export default function UserProfilePage({
                   </div>
 
                   <div className="aspect-[16/6] bg-bg-secondary rounded-[6px] overflow-hidden border border-border-soft flex items-center justify-center relative mt-2">
-                    <img src={projectImage} alt="Selected project representive" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    <span className="absolute bottom-2 left-2 bg-black/60 backdrop-blur-sm text-[14px] px-2 py-0.5 rounded font-sans border border-white/5 font-medium">선정된 이미지 라이브 프리뷰</span>
+                    <img src={projectImage} alt="프로젝트 대표 이미지" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    <span className="absolute bottom-2 left-2 bg-black/60 backdrop-blur-sm text-[14px] px-2 py-0.5 rounded font-sans border border-white/5 font-medium">대표 이미지 미리보기</span>
                   </div>
                 </div>
 

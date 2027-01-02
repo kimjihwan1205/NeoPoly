@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -5,7 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, Check, Filter, LayoutGrid, ShoppingBag } from 'lucide-react';
+import { Download, Filter, LayoutGrid, ShoppingBag } from 'lucide-react';
 
 type PurchasedAssetItem = {
   id: number;
@@ -71,7 +72,7 @@ export default function PurchasedAssetsPage() {
           {'\uAD6C\uB9E4\uD55C \uC5D0\uC14B'}
         </h1>
         <p className="max-w-xl text-[15px] font-medium leading-[1.65] text-text-secondary">
-          {'\uD504\uB85C\uD1A0\uD0C0\uC785 \uACB0\uC81C\uB85C \uAD6C\uB9E4\uD55C \uC791\uD488\uC744 \uD655\uC778\uD558\uACE0, \uB2E4\uC6B4\uB85C\uB4DC\uC640 \uB77C\uC774\uC120\uC2A4 \uC815\uBCF4\uB97C \uD55C\uACF3\uC5D0\uC11C \uBCF4\uC5EC\uC90D\uB2C8\uB2E4.'}
+          이 기기에 저장한 내역입니다. 실제 결제와 라이선스 발급은 진행되지 않습니다.
         </p>
       </div>
 
@@ -92,7 +93,7 @@ export default function PurchasedAssetsPage() {
           ))}
         </div>
         <p className="text-[14px] font-medium text-text-tertiary">
-          {purchasedAssets.length}{'\uAC1C \uAD6C\uB9E4\uB428'}
+          총 {purchasedAssets.length}개
         </p>
       </div>
 
@@ -110,14 +111,11 @@ export default function PurchasedAssetsPage() {
             >
               <div className="relative aspect-video overflow-hidden">
                 <img
-                  src={asset.image}
+                  loading="lazy" {...responsiveImage(asset.image)}
                   alt={asset.title}
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.007] group-hover:brightness-90"
                   referrerPolicy="no-referrer"
                 />
-                <div className="absolute left-3 top-3 flex items-center gap-1 rounded border border-green-500/40 bg-green-500/20 px-2 py-0.5 text-[14px] font-medium uppercase tracking-wider text-green-400 backdrop-blur-md">
-                  <Check className="h-3 w-3" /> Purchased
-                </div>
               </div>
               <div className="flex flex-1 flex-col p-5">
                 <div className="mb-4 flex items-start justify-between gap-3">
@@ -145,9 +143,8 @@ export default function PurchasedAssetsPage() {
 
                 <div className="mt-auto">
                   <button disabled className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[6px] border border-border-soft bg-surface-secondary py-2.5 text-[14px] font-medium text-text-secondary cursor-not-allowed">
-                    <Download className="h-4 w-4" /> 다운로드 · 준비 중
+                    <Download className="h-4 w-4" /> 다운로드 불가
                   </button>
-                  <p className="mt-2 text-[12px] leading-[18px] text-text-secondary">시연 구매 내역입니다. 실제 결제·판매 파일 다운로드는 지원하지 않습니다.</p>
                 </div>
               </div>
             </motion.div>

@@ -17,27 +17,27 @@ const FAQS = [
   {
     question: "NeoPoly를 무료로 사용할 수 있나요?",
     answer:
-      "기본 레퍼런스 탐색과 일부 작업 도구는 무료로 사용할 수 있습니다. 고급 AI 생성, 대용량 렌더링, 상업용 에셋 다운로드는 플랜에 따라 제한될 수 있습니다.",
+      "레퍼런스 탐색과 노트 작성은 무료로 이용할 수 있습니다.",
   },
   {
     question: "구매한 에셋을 상업 프로젝트에 사용할 수 있나요?",
     answer:
-      "상업용 라이선스로 표시된 에셋은 게임, 영상, 프로토타입 등 상업 프로젝트에서 사용할 수 있습니다. 각 에셋 상세 페이지의 라이선스 표기를 확인하세요.",
+      "에셋 상세 페이지에서 라이선스 조건을 확인하세요. 모의 구매로는 사용 권한이 부여되지 않습니다.",
   },
   {
-    question: "AI Studio에서 생성한 이미지는 누구에게 소유권이 있나요?",
+    question: "AI Studio에서 이미지를 만들 때 저작권은 어떻게 확인하나요?",
     answer:
-      "사용자가 입력한 프롬프트와 생성 결과물은 사용자의 작업물로 관리됩니다. 단, 기존 저작물을 과도하게 모방하는 입력은 피하는 것이 안전합니다.",
+      "참고 이미지의 이용 조건을 확인하고, 사용 권한이 있는 자료를 선택하세요.",
   },
   {
-    question: "렌더링에는 크레딧이 얼마나 필요한가요?",
+    question: "렌더링하면 크레딧이 차감되나요?",
     answer:
-      "기본 2K 렌더링은 1크레딧, 4K 및 영상 추출은 작업량에 따라 더 많은 크레딧을 사용할 수 있습니다.",
+      "렌더링을 진행해도 크레딧은 차감되지 않습니다.",
   },
   {
     question: "환불 요청은 어떻게 하나요?",
     answer:
-      "다운로드 전 에셋은 계정 내 구매 내역에서 환불 요청이 가능합니다. 파일 손상이나 설명과 다른 문제가 있으면 고객센터로 문의해 주세요.",
+      "모의 구매는 금액이 청구되지 않아 환불을 요청할 필요가 없습니다.",
   },
 ];
 
@@ -45,16 +45,19 @@ const GUIDES = [
   {
     title: "시작하기 가이드",
     desc: "에셋 탐색, 노트 작성, AI Studio 기본 흐름",
+    help: "Discover에서 참고할 작품을 찾고 노트에 아이디어를 적어 보세요. AI Studio에서는 만들고 싶은 이미지의 특징을 입력해 시작할 수 있습니다.",
     icon: BookOpen,
   },
   {
-    title: "정책 및 이용 약관",
-    desc: "서비스 이용, 개인정보, 저작권 관련 안내",
+    title: "개인정보 및 저작권",
+    desc: "문의 작성과 에셋 사용 시 유의사항",
+    help: "문의 초안에 비밀번호나 결제 정보를 입력하지 마세요. 에셋을 사용할 때는 작품별 라이선스와 저작권을 확인하세요.",
     icon: FileText,
   },
   {
-    title: "커뮤니티 연결",
-    desc: "다른 크리에이터와 작업 노하우를 공유",
+    title: "작품 감상",
+    desc: "작품 보기와 관심 에셋 저장",
+    help: "Discover에서 작품을 선택해 상세 정보를 확인하세요. 하트를 누른 작품은 관심 에셋에서 다시 볼 수 있습니다.",
     icon: MessageCircle,
   },
 ];
@@ -93,14 +96,14 @@ export default function SupportPage() {
             무엇을 도와드릴까요?
           </h1>
           <p className="mb-10 max-w-[600px] text-[15px] leading-relaxed text-neutral-400 sm:text-[17px]">
-            NeoPoly 사용 중 궁금한 점을 검색하거나 1:1 문의를 남길 수 있습니다.
+            자주 묻는 질문을 검색하거나 이용 가이드를 확인하세요.
           </p>
 
           <div className="np-support-search group relative mt-2 w-full max-w-[640px] shadow-[0_12px_40px_rgba(0,0,0,0.5)]">
             <Search className="absolute left-6 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400 transition group-focus-within:text-brand-primary" />
             <input
               type="text"
-              placeholder="예: 크레딧, 환불, 저작권"
+              placeholder="크레딧, 환불, 저작권 검색"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-14 w-full rounded-lg border border-[#2A2E36] bg-[#141518] pl-14 pr-6 text-[15px] text-white outline-none transition placeholder:text-neutral-500 focus:border-brand-primary/60"
@@ -144,7 +147,7 @@ export default function SupportPage() {
               ))}
               {filteredFaqs.length === 0 && (
                 <div className="rounded-lg border border-[#1F2329] bg-[#0A0B0D] p-8 text-center text-[14px] text-neutral-400">
-                  검색 결과가 없습니다. 1:1 문의로 내용을 보내주세요.
+                  검색 결과가 없습니다. 다른 검색어를 입력해 보세요.
                 </div>
               )}
             </div>
@@ -156,14 +159,14 @@ export default function SupportPage() {
                   원하는 답을 찾지 못했나요?
                 </h3>
                 <p className="text-[14px] text-neutral-400">
-                  문의 내용을 남기면 지원 요청으로 저장됩니다.
+                  문의할 내용을 이 기기에 초안으로 저장할 수 있습니다.
                 </p>
               </div>
               <button
                 onClick={() => setContactOpen(true)}
                 className="relative z-10 whitespace-nowrap rounded-lg border border-[#2A2E36] bg-[#141518] px-6 py-2.5 text-[14px] font-medium text-white transition hover:bg-[#1C1F26]"
               >
-                1:1 문의 접수하기
+                문의 초안 작성
               </button>
             </div>
           </div>
@@ -174,7 +177,7 @@ export default function SupportPage() {
                 가이드 및 리소스
               </h2>
               <p className="text-[14px] text-neutral-400">
-                필요한 문서를 바로 열어 확인하세요.
+                항목을 선택해 도움말을 확인하세요.
               </p>
             </div>
 
@@ -185,7 +188,7 @@ export default function SupportPage() {
                   key={guide.title}
                   onClick={() => {
                     setSelectedGuide(guide.title);
-                    setToast(`${guide.title}를 열었습니다.`);
+                    setToast("도움말을 열었습니다.");
                   }}
                   className="group flex items-start gap-4 rounded-lg border border-[#1F2329] bg-[#0A0B0D] p-5 text-left transition hover:border-brand-primary/40"
                 >
@@ -211,7 +214,7 @@ export default function SupportPage() {
                   {selectedGuide}
                 </h3>
                 <p className="text-[15px] leading-[1.6] text-neutral-300">
-                  현재는 앱 내부 도움말로 연결됩니다. 실제 배포 시 문서 URL을 붙이면 같은 버튼에서 바로 열립니다.
+                  {GUIDES.find(guide => guide.title === selectedGuide)?.help}
                 </p>
               </div>
             )}
@@ -233,7 +236,7 @@ export default function SupportPage() {
               </button>
             </div>
             <div className="flex flex-col gap-4 p-6">
-              <p className="text-[14px] leading-6 text-text-secondary">MVP · 입력 내용은 이 기기에 저장됩니다. 고객지원 전송은 아직 연결되지 않았습니다.</p>
+              <p className="text-[14px] leading-6 text-text-secondary">초안은 이 기기에만 저장되며 고객센터로 전송되지 않습니다. 비밀번호나 결제 정보는 입력하지 마세요.</p>
               <input
                 aria-label="문의 제목" value={contactDraft.title} onChange={(event) => setContactDraft((current) => ({ ...current, title: event.target.value }))}
                 placeholder="제목"
@@ -248,7 +251,7 @@ export default function SupportPage() {
                 disabled={!contactDraft.title.trim() || !contactDraft.message.trim()}
                 onClick={() => {
                   setContactOpen(false);
-                  setToast("초안을 이 기기에 저장했습니다. 아직 전송되지 않았습니다.");
+                  setToast("문의 초안을 이 기기에 저장했습니다.");
                 }}
                 className="np-primary-action rounded-lg bg-brand-primary px-5 py-3 text-[14px] font-medium text-[#050505] transition hover:bg-[#F0B43A]"
               >

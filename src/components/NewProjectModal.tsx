@@ -1,3 +1,6 @@
+import { responsiveImage } from "../responsiveImage";
+import { STUDIO_IDS, studioCharacter, studioImageId } from "../studioCharacters";
+import { StudioRecommendation } from "./StudioRecommendation";
 import React, { useState } from "react";
 import {
   Check,
@@ -11,6 +14,7 @@ import {
 
 type NewProjectModalProps = {
   isOpen: boolean;
+  studioWorkflow?: boolean;
   onClose: () => void;
   onCreate?: (
     name: string,
@@ -44,7 +48,7 @@ const templates = [
 const NOTE_OPTIONS = [
   {
     id: 1,
-    title: "하프 궁수",
+    title: "엘프 궁수",
     image: "/images/work_%201.png",
   },
   {
@@ -80,10 +84,24 @@ const REFERENCE_OPTIONS = [
     title: "무기 / 프롭",
     image: "/images/work_%2016.png",
   },
+  ...STUDIO_IDS.filter(id => id !== 2).map(studioId => {
+    const character = studioCharacter(studioId);
+    return { id: 100 + studioId, title: character.name, image: character.render };
+  }),
 ];
+
+// Note and reference IDs are independent from project and model IDs.
+export function projectLinkImages(noteIds: number[] = [], referenceIds: number[] = []) {
+  const images = [
+    ...noteIds.map(id => NOTE_OPTIONS.find(option => option.id === id)?.image),
+    ...referenceIds.map(id => REFERENCE_OPTIONS.find(option => option.id === id)?.image),
+  ];
+  return [...new Set(images.filter((src): src is string => !!src))];
+}
 
 export default function NewProjectModal({
   isOpen,
+  studioWorkflow = false,
   onClose,
   onCreate,
 }: NewProjectModalProps) {
@@ -100,6 +118,7 @@ export default function NewProjectModal({
 
   if (!isOpen) return null;
 
+  const selectedSource = studioImageId(projectLinkImages(selectedNoteIds, selectedReferenceIds)[0]);
   const handleCreate = () => {
     const name = projectName.trim();
     if (!name) return;
@@ -161,7 +180,7 @@ export default function NewProjectModal({
             </span>
             <input
               type="text"
-              placeholder="예: 오크 전사 리깅 테스트"
+              placeholder="예: 전사 캐릭터 디자인"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               onKeyDown={(e) => {
@@ -232,7 +251,7 @@ export default function NewProjectModal({
                 연결 자료
               </span>
               <span className="text-[14px] text-neutral-500">
-                대표 이미지는 비워두고 자료만 연결됩니다.
+                {selectedSource ? "같은 작품의 자료를 더 선택할 수 있어요." : "노트나 레퍼런스를 선택하세요."}
               </span>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -281,9 +300,13 @@ export default function NewProjectModal({
                         ? selectedNoteIds
                         : selectedReferenceIds;
                     const active = values.includes(item.id);
+                    const source = studioImageId(item.image);
+                    const available = source && (!selectedSource || source === selectedSource);
                     return (
                       <button
                         key={`${selectionMode}-${item.id}`}
+                        disabled={!available}
+                        title={available ? item.title : source ? "다른 작품을 선택하려면 먼저 선택한 자료를 해제하세요." : "이 자료는 프로젝트에 연결할 수 없어요."}
                         onClick={() =>
                           selectionMode === "notes"
                             ? toggleId(item.id, selectedNoteIds, setSelectedNoteIds)
@@ -293,18 +316,21 @@ export default function NewProjectModal({
                                 setSelectedReferenceIds,
                               )
                         }
-                        className={`relative overflow-hidden rounded-lg border text-left transition ${
+                        className={`relative disabled:opacity-35 disabled:cursor-not-allowed overflow-hidden rounded-lg border text-left transition ${
                           active
                             ? "border-brand-primary"
                             : "border-[#2A2E36] hover:border-[#555A64]"
                         }`}
                       >
-                        <img
-                          referrerPolicy="no-referrer"
-                          src={item.image}
-                          alt={item.title}
-                          className="h-20 w-full object-cover"
-                        />
+                        <span className="relative block">
+                          <img
+                            referrerPolicy="no-referrer"
+                            loading="lazy" {...responsiveImage(item.image, "160px")}
+                            alt={item.title}
+                            className="h-20 w-full object-cover"
+                          />
+                          {studioWorkflow && selectionMode === "references" && source === 2 && <StudioRecommendation />}
+                        </span>
                         <span className="block truncate bg-[#111317] px-2 py-2 text-[14px] font-medium text-neutral-200">
                           {item.title}
                         </span>

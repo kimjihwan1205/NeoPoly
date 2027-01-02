@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "three";
+import { createModelInspection } from "./modelInspection";
+
+test("모델 검사에서 공유 리소스를 한 번만 세고 원본 재질을 복원한다", () => {
+  const root = new THREE.Group();
+  const texture = new THREE.Texture();
+  const normalMap = new THREE.Texture();
+  const leather = new THREE.MeshStandardMaterial({ map: texture, normalMap, vertexColors: true });
+  const metal = new THREE.MeshStandardMaterial({ map: texture, metalness: 0.8 });
+  const geometry = new THREE.BoxGeometry();
+  const body = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(geometry, leather);
+  const trims = [leather, metal];
+  const arm = new THREE.Mesh(geometry, trims);
+  root.add(body, arm);
+
+  const inspection = createModelInspection(root);
+  assert.deepEqual(inspection.stats, { triangles: 12, materials: 2, textures: 2 });
+  inspection.apply("baseColor", false);
+  const baseColor = body.material;
+  assert.ok(baseColor instanceof THREE.MeshBasicMaterial);
+  assert.equal(baseColor.map, texture);
+  assert.equal(baseColor.vertexColors, true);
+  assert.equal(arm.material[0], baseColor);
+  inspection.apply("clay", true);
+  const clay = body.material;
+  assert.ok(clay instanceof THREE.MeshStandardMaterial);
+  assert.equal(clay.map, null);
+  assert.equal(clay.normalMap, normalMap);
+  assert.equal(clay.wireframe, true);
+  inspection.apply("normal", false);
+  assert.ok(body.material instanceof THREE.MeshNormalMaterial);
+  assert.equal(body.material.normalMap, normalMap);
+  inspection.apply("render", true);
+  assert.notEqual(body.material, leather);
+  assert.equal(leather.wireframe, false);
+  inspection.apply("render", false);
+  assert.equal(body.material, leather);
+  assert.equal(arm.material, trims);
+
+  let disposed = 0;
+  clay.addEventListener("dispose", () => disposed++);
+  inspection.apply("clay", false);
+  assert.equal(body.material, clay);
+  assert.equal(clay.wireframe, false);
+  inspection.dispose();
+  assert.equal(disposed, 1);
+  assert.equal(body.material, leather);
+  assert.equal(arm.material, trims);
+  for (const resource of [geometry, leather, metal, texture, normalMap]) resource.dispose();
+});

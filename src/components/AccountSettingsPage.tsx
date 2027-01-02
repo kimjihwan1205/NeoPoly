@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useStoredState, writeJSON } from '../localStore';
 import { User, Lock, Bell, Globe, Settings2, Store, CreditCard, ExternalLink, Camera, ChevronDown, ChevronRight, X, Plus, MapPin, Link2, Moon, Sun, Check } from 'lucide-react';
 import { type ThemeMode, UserProfile } from '../types';
@@ -35,8 +35,6 @@ export default function AccountSettingsPage({
   const [links, setLinks] = useState<Record<string, string>>(userProfile.externalLinks ?? {});
   const [saveMessage, setSaveMessage] = useState('');
   const [notificationPrefs, setNotificationPrefs] = useStoredState<boolean[]>('neopoly_notification_preferences_v1', [true, true, true, false]);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const imageTarget = useRef<'avatar' | 'banner'>('avatar');
   const [activeTab, setActiveTab] = useState('profile');
   const splitTags = (value: string, limit: number) => [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, limit);
   const saveProfile = () => {
@@ -44,7 +42,7 @@ export default function AccountSettingsPage({
     if (bio.length > 200) { setSaveMessage('소개 문구는 200자 이하로 입력해 주세요.'); return; }
     if (Object.values(links).some((url) => url.trim() && !/^https:\/\/[^\s]+$/.test(url.trim()))) { setSaveMessage('외부 링크는 https:// 주소로 입력해 주세요.'); return; }
     const profile = { ...userProfile, nickname: nickname.trim(), displayName: name, bio, location, creatorRole: role, avatar, banner, expertise: splitTags(expertise, 5), tools: splitTags(tools, 6), externalLinks: links };
-    if (writeJSON('neopoly_user_profile', profile)) { setUserProfile(profile); setSaveMessage('프로필을 이 기기에 저장했습니다. 공개 서버에는 전송되지 않습니다.'); }
+    if (writeJSON('neopoly_user_profile', profile)) { setUserProfile(profile); setSaveMessage('프로필을 이 기기에 저장했습니다.'); }
     else setSaveMessage('저장하지 못했습니다. 이미지 용량 또는 브라우저 저장 설정을 확인해 주세요.');
   };
   const resetProfile = () => {
@@ -53,14 +51,13 @@ export default function AccountSettingsPage({
     setBanner(userProfile.banner ?? '/images/profile/profile_banner.png'); setLinks(userProfile.externalLinks ?? {});
     setExpertise((userProfile.expertise ?? ['Character', 'Fantasy']).join(', ')); setTools((userProfile.tools ?? ['Blender', 'ZBrush']).join(', ')); setSaveMessage('마지막 저장 상태로 되돌렸습니다.');
   };
-  const chooseImage = (target: 'avatar' | 'banner') => { imageTarget.current = target; fileRef.current?.click(); };
-  const readImage = (file?: File) => {
-    if (!file) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 750 * 1024) { setSaveMessage('PNG·JPG·WebP 파일을 750KB 이하로 선택해 주세요.'); return; }
-    const reader = new FileReader();
-    const target = imageTarget.current;
-    reader.onload = () => { (target === 'avatar' ? setAvatar : setBanner)(String(reader.result)); setSaveMessage('이미지를 선택했습니다. 변경사항 저장을 눌러 주세요.'); };
-    reader.onerror = () => setSaveMessage('이미지를 읽을 수 없습니다.'); reader.readAsDataURL(file);
+  const chooseImage = (target: 'avatar' | 'banner') => {
+    const samples = target === 'avatar'
+      ? ['/images/Discover_in_orc01.png', '/images/Discover_in_elf01.png', '/images/profile/UserProfile.png']
+      : ['/images/Discover_in_orc02.png', '/images/Discover_in_Street01.png', '/images/profile/profile_banner.png'];
+    const change = target === 'avatar' ? setAvatar : setBanner;
+    change(current => samples[(samples.indexOf(current) + 1) % samples.length]);
+    setSaveMessage('이미지를 적용하려면 ‘변경사항 저장’을 누르세요.');
   };
 
   const navItems = [
@@ -117,7 +114,6 @@ export default function AccountSettingsPage({
 
       {/* Main Area */}
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto custom-scrollbar">
-        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(event) => { readImage(event.target.files?.[0]); event.target.value = ''; }} />
         {saveMessage && <p role="status" className="mx-4 mt-4 rounded-lg border border-border-primary bg-surface-primary p-3 text-[14px] text-text-secondary">{saveMessage}</p>}
         <div className="mx-auto max-w-[2560px] px-4 py-5 sm:px-6 sm:py-6 2xl:px-8 min-[2200px]:px-10">
           <div className="w-full grid grid-cols-1 xl:grid-cols-[minmax(0,_1fr)_340px] 2xl:grid-cols-[minmax(0,_1fr)_360px] gap-6 xl:gap-8">
@@ -128,7 +124,7 @@ export default function AccountSettingsPage({
             <div className="rounded-[16px] border border-[#1F2329] bg-[#0A0B0D] p-6 flex flex-col h-fit shadow-xl">
               <div className="mb-8">
                 <h1 className="text-[24px] font-bold text-neutral-100 mb-2">프로필 편집</h1>
-                <p className="text-neutral-400 font-medium text-[14px]">MVP · 이 기기에 저장되는 프로필을 편집합니다. 계정 서버와 공개 프로필 동기화는 준비 중입니다.</p>
+                <p className="text-neutral-400 font-medium text-[14px]">변경사항은 이 기기에만 저장되며 다른 사용자에게 공개되지 않습니다.</p>
               </div>
 
           <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-x-10 gap-y-8 border-b border-[#1F2329] pb-8 mb-8">
@@ -140,7 +136,7 @@ export default function AccountSettingsPage({
                   <Camera className="w-[16px] h-[16px]" strokeWidth={2} />
                 </button>
               </div>
-              <span className="text-[14px] text-neutral-400 font-medium">권장 사이즈 512x512, JPG·PNG·WebP (최대 750KB)</span>
+              <span className="text-[12px] leading-[18px] text-text-secondary">카메라를 눌러 다음 사진을 확인하세요.</span>
             </div>
 
             <div className="flex flex-col gap-4 min-w-0">
@@ -151,7 +147,7 @@ export default function AccountSettingsPage({
                   <Camera className="w-[16px] h-[16px]" strokeWidth={2} />
                 </button>
               </div>
-              <span className="text-[14px] text-neutral-400 font-medium">권장 사이즈 1920x480, JPG·PNG·WebP (최대 750KB)</span>
+              <span className="text-[12px] leading-[18px] text-text-secondary">카메라를 눌러 다음 배너를 확인하세요.</span>
             </div>
           </div>
 
@@ -226,8 +222,8 @@ export default function AccountSettingsPage({
         {/* Right Nav (Preview) */}
         <div className="flex flex-col gap-[34px] lg:col-span-2 xl:col-span-1 mt-4 xl:mt-0">
           <div className="px-1 -mb-2">
-            <h2 className="text-[20px] font-bold text-neutral-100 mb-2">공개 프로필 미리보기</h2>
-            <p className="text-neutral-400 font-medium text-[14px]">다른 사용자에게 이렇게 표시됩니다.</p>
+            <h2 className="text-[20px] font-bold text-neutral-100 mb-2">프로필 미리보기</h2>
+            <p className="text-neutral-400 font-medium text-[14px]">저장하기 전에 변경사항을 확인하세요.</p>
           </div>
 
           <div className="rounded-2xl border border-[#1F2329] bg-[#0A0B0D] overflow-hidden flex flex-col shadow-xl">
@@ -335,7 +331,7 @@ export default function AccountSettingsPage({
           <div className="col-span-1 xl:col-span-2 rounded-[16px] border border-[#1F2329] bg-[#0A0B0D] p-6 flex flex-col h-fit shadow-xl">
             <div className="mb-8">
               <h1 className="text-[24px] font-bold text-neutral-100 mb-2">계정 및 보안</h1>
-              <p id="security-unavailable" className="text-text-secondary text-[14px] leading-6">인증 서버 연결 전입니다. 비밀번호 변경과 2단계 인증은 아직 사용할 수 없습니다. 실제 비밀번호를 입력하지 마세요.</p>
+              <p id="security-unavailable" className="text-text-secondary text-[14px] leading-6">비밀번호 변경과 2단계 인증 설정은 사용할 수 없습니다. 비밀번호를 입력하지 마세요.</p>
             </div>
             <div className="space-y-8">
               <div className="border-b border-[#1F2329] pb-8">
@@ -344,7 +340,7 @@ export default function AccountSettingsPage({
                   <input type="password" placeholder="현재 비밀번호" className="w-full bg-[#050505] border border-[#1F2329] rounded-lg px-4 py-3 text-[14px] font-medium text-neutral-100 focus:border-brand-primary hover:border-[#2A2E36] outline-none" />
                   <input type="password" placeholder="새 비밀번호" className="w-full bg-[#050505] border border-[#1F2329] rounded-lg px-4 py-3 text-[14px] font-medium text-neutral-100 focus:border-brand-primary hover:border-[#2A2E36] outline-none" />
                   <input type="password" placeholder="새 비밀번호 확인" className="w-full bg-[#050505] border border-[#1F2329] rounded-lg px-4 py-3 text-[14px] font-medium text-neutral-100 focus:border-brand-primary hover:border-[#2A2E36] outline-none" />
-                  <button className="px-6 py-2.5 rounded-lg bg-[#141518] border border-[#1F2329] text-[14px] font-medium text-white mt-2 cursor-not-allowed">비밀번호 변경 · 준비 중</button>
+                  <button className="px-6 py-2.5 rounded-lg bg-[#141518] border border-[#1F2329] text-[14px] font-medium text-white mt-2 cursor-not-allowed">비밀번호 변경</button>
                 </fieldset>
               </div>
               <div>
@@ -354,7 +350,7 @@ export default function AccountSettingsPage({
                     <span className="text-[14px] font-medium text-neutral-100">인증기 앱 사용</span>
                     <span className="text-[14px] font-medium text-neutral-400 mt-1">로그인 시 OTP 코드를 요청하여 보안을 강화합니다.</span>
                   </div>
-                  <button disabled aria-describedby="security-unavailable" className="shrink-0 ml-3 px-4 py-2 rounded-lg border border-border-primary text-text-secondary text-[14px] cursor-not-allowed">준비 중</button>
+                  <button disabled aria-describedby="security-unavailable" className="shrink-0 ml-3 px-4 py-2 rounded-lg border border-border-primary text-text-secondary text-[14px] cursor-not-allowed">사용 불가</button>
                 </div>
               </div>
             </div>
@@ -363,14 +359,14 @@ export default function AccountSettingsPage({
           <div className="col-span-1 xl:col-span-2 rounded-[16px] border border-[#1F2329] bg-[#0A0B0D] p-6 flex flex-col h-fit shadow-xl">
             <div className="mb-8">
               <h1 className="text-[24px] font-bold text-neutral-100 mb-2">알림 설정</h1>
-              <p className="text-neutral-400 font-medium text-[14px]">MVP · 설정은 이 기기에 저장됩니다. 실제 이메일·푸시 발송은 아직 연결되지 않았습니다.</p>
+              <p className="text-neutral-400 font-medium text-[14px]">설정은 이 기기에만 저장됩니다. 이메일과 푸시 알림은 발송되지 않습니다.</p>
             </div>
             <div className="space-y-6">
               {[
-                { title: '새로운 팔로워', desc: '누군가 나를 팔로우할 때 알림을 받습니다.' },
-                { title: '프로젝트 댓글', desc: '내 작업물에 댓글이 달리면 알림을 받습니다.' },
-                { title: '마켓 판매', desc: '내 에셋이 판매되었을 때 알림을 받습니다.' },
-                { title: '마케팅 이메일', desc: '업데이트, 프로모션 및 각종 이벤트 소식을 받습니다.' }
+                { title: '새로운 팔로워', desc: '다른 사용자가 나를 팔로우할 때' },
+                { title: '프로젝트 댓글', desc: '내 작업물에 댓글이 달릴 때' },
+                { title: '마켓 판매', desc: '내 에셋이 판매될 때' },
+                { title: '마케팅 이메일', desc: '업데이트, 할인 및 이벤트 소식' }
               ].map((item, i) => (
                 <div key={i} className="flex items-center justify-between py-4 border-b border-[#1F2329] last:border-0 last:pb-0">
                   <div className="flex flex-col gap-1">
@@ -474,7 +470,7 @@ export default function AccountSettingsPage({
                  <Settings2 className="w-12 h-12 text-neutral-400" />
                  <div>
                     <h2 className="text-[18px] font-semibold text-neutral-100 mb-2">{navItems.find(i => i.id === activeTab)?.title}</h2>
-                    <p className="text-[14px] font-medium text-neutral-400">이 페이지는 개발 진행 중입니다.</p>
+                    <p className="text-[14px] font-medium text-neutral-400">이 항목은 변경할 수 없습니다.</p>
                  </div>
              </div>
           </div>

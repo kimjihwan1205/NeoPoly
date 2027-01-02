@@ -1,16 +1,19 @@
+import { responsiveImage } from "../responsiveImage";
 import React, { useEffect, useMemo, useState } from 'react';
-import { useStoredState } from '../localStore';
+import { readJSON, useStoredState } from '../localStore';
+import { openPublication, usePublication } from '../publication';
+import RegisteredWork from './RegisteredWork';
 import ModalLayer from './ModalLayer';
 import { 
   Search, Filter, ChevronDown, LayoutGrid, List, Plus, 
-  MoreHorizontal, Eye, Heart, ShoppingCart, Bookmark,
+  Eye, Heart, ShoppingCart, Bookmark,
   CreditCard, Settings, HelpCircle, AlertCircle, Clock,
-  CheckCircle2, X, Edit, Lock, Trash2, ArrowUpRight, Check, Image as ImageIcon, Box,
+  CheckCircle2, X, ArrowUpRight, Check, Image as ImageIcon, Box,
   BarChart3, TrendingUp, WalletCards, MousePointerClick, Repeat2, RotateCcw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  applyPricing,
+  applyPricing, priceError,
   calculateRevenueSummary,
   calculateRevenueShares,
   formatCompactWon,
@@ -171,16 +174,22 @@ type RevenuePeriod = '30d' | '3m' | '6m' | 'year';
 type RevenueChannel = 'all' | 'market' | 'license';
 type RevenueSort = 'revenue' | 'sales';
 
-export default function ContentManagementPage({ onNavigate }: { onNavigate?: (page: string) => void }) {
-  const [items, setItems] = useStoredState<ContentItem[]>('neopoly_content_items_v1', ITEMS);
-  const [selectedItem, setSelectedItem] = useState<ContentItem | null>(() =>
-    window.matchMedia('(min-width: 1440px)').matches ? items[0] ?? null : null,
-  );
+const SAMPLE_KEY = 'neopoly_content_items_v1';
+
+export default function ContentManagementPage({ onViewPublication }: { onNavigate?: (page: string) => void; onViewPublication?: () => void }) {
+  const work = usePublication();
+  const canvas = React.useRef<HTMLElement>(null);
+  const [storedItems, setItems] = useStoredState<ContentItem[]>(SAMPLE_KEY, ITEMS);
+  // Legacy drafts can share this array. Keep them intact, outside sample pricing and analytics.
+  const items = useMemo(() => storedItems.filter((item) => ITEMS.some((sample) => sample.id === item.id)), [storedItems]);
+  const [selection, setSelectedItem] = useState<ContentItem | null>(null);
+  const selectedItem = items.find((item) => item.id === selection?.id);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [activeSection, setActiveSection] = useState<'content' | 'revenue'>('content');
   const [pricingItem, setPricingItem] = useState<ContentItem | null>(null);
-  const [originalPriceDraft, setOriginalPriceDraft] = useState(0);
-  const [discountPriceDraft, setDiscountPriceDraft] = useState(0);
+  const [originalPriceDraft, setOriginalPriceDraft] = useState('');
+  const [discountPriceDraft, setDiscountPriceDraft] = useState('');
+  const [priceIssue, setPriceIssue] = useState('');
   const [saleEnabledDraft, setSaleEnabledDraft] = useState(false);
   const [isRevenueSummaryOpen, setIsRevenueSummaryOpen] = useState(false);
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
@@ -195,6 +204,16 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState('8');
   const [notice, setNotice] = useState('');
+  const showMyWork = () => {
+    setSelectedItem(null);
+    setActiveSection('content');
+    canvas.current?.scrollTo({ top: 0 });
+  };
+  const register = () => {
+    showMyWork();
+    openPublication();
+  };
+  useEffect(() => { if (work) showMyWork(); }, [work?.id]);
   const categoryOptions = ['전체', ...new Set(items.map((item) => item.category))];
   const statusOptions = ['전체', '판매 중', '공개 중', '심사 중', '수정 필요'];
   const countStatus = (status: string) => items.filter((item) => item.status === status).length;
@@ -295,29 +314,30 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
   const openPriceEditor = (item: ContentItem) => {
     const originalPrice = item.originalPrice ?? item.price ?? 0;
     setPricingItem(item);
-    setOriginalPriceDraft(originalPrice);
-    setDiscountPriceDraft(item.saleEnabled ? item.price ?? 0 : originalPrice);
+    setPriceIssue('');
+    setOriginalPriceDraft(String(originalPrice));
+    setDiscountPriceDraft(item.saleEnabled ? String(item.price ?? '') : '');
     setSaleEnabledDraft(Boolean(item.saleEnabled));
   };
 
   const savePricing = () => {
     if (!pricingItem) return;
-    const pricing = applyPricing(
-      originalPriceDraft,
-      discountPriceDraft,
-      saleEnabledDraft,
-    );
-    const updatedItem = {
-      ...pricingItem,
-      ...pricing,
-      isFree: false,
-    };
-    if (!setItems((current) =>
-      current.map((item) => item.id === updatedItem.id ? updatedItem : item),
-    )) return;
-    setSelectedItem((current) =>
-      current?.id === updatedItem.id ? updatedItem : current,
-    );
+    const error = priceError(originalPriceDraft, saleEnabledDraft ? discountPriceDraft : undefined);
+    if (error) { setPriceIssue(error); return; }
+    const latest = readJSON(SAMPLE_KEY, ITEMS).find((item) => item.id === pricingItem.id);
+    if (!latest || latest.price !== pricingItem.price || latest.originalPrice !== pricingItem.originalPrice || latest.saleEnabled !== pricingItem.saleEnabled) {
+      setPriceIssue('다른 화면에서 가격이 변경되었어요. 닫고 최신 가격을 확인해 주세요.');
+      return;
+    }
+    const pricing = applyPricing(Number(originalPriceDraft), Number(discountPriceDraft), saleEnabledDraft);
+    const now = new Date();
+    const updatedAt = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('.');
+    if (!setItems((current) => current.map((item) =>
+      item.id === pricingItem.id ? { ...item, ...pricing, updatedAt, isFree: false } : item,
+    ))) {
+      setPriceIssue('가격을 저장하지 못했습니다. 같은 창에서 다시 시도해 주세요.');
+      return;
+    }
     setPricingItem(null);
   };
 
@@ -328,13 +348,14 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
       <aside className="np-primary-sidebar-surface z-10 hidden h-full w-[240px] shrink-0 flex-col overflow-y-auto border-r border-[#1C1E24] bg-[#050505] custom-scrollbar lg:flex xl:w-[300px]">
         <div className="p-6">
           <h2 className="np-primary-sidebar-title mb-5 tracking-tight text-white">콘텐츠 관리</h2>
-          <button onClick={() => setNotice('파일 업로드·심사 서버는 아직 연결되지 않았습니다. 현재 콘텐츠 목록과 수익은 샘플이며, 가격 편집은 이 브라우저에만 저장됩니다.')} className="np-light-brand-action flex items-center justify-center gap-1.5 w-full py-3 rounded-xl border border-[#3A404F]/60 bg-[#15161A] hover:bg-[#22252B] hover:border-brand-primary/50 text-brand-primary shadow-sm transition-all font-medium text-[15px] tracking-wide">
-            <Plus className="w-[18px] h-[18px]" />
-            <span>새 콘텐츠 업로드</span>
+          <button onClick={work ? showMyWork : register} className="np-light-brand-action flex items-center justify-center gap-1.5 w-full py-3 rounded-xl border border-[#3A404F]/60 bg-[#15161A] hover:bg-[#22252B] hover:border-brand-primary/50 text-brand-primary shadow-sm transition-all font-medium text-[15px] tracking-wide">
+            {work ? <ImageIcon size={18} /> : <Plus size={18} />}
+            <span>{work ? '내 작품 관리' : '새 콘텐츠 업로드'}</span>
           </button>
         </div>
 
-        <nav className="px-3 space-y-1 mb-6">
+        <nav aria-label="콘텐츠 분류" className="px-3 space-y-1 mb-6">
+          <h3 className="px-3 pb-1 text-[12px] leading-[18px] text-text-tertiary">콘텐츠 분류</h3>
           <button
             onClick={() => { setActiveSection('content'); setTypeFilter('전체'); setStatusFilter('전체'); setCategoryFilter('전체'); setSearchQuery(''); }}
             className={`flex items-center justify-between gap-3 w-full px-3 py-2.5 rounded-lg font-medium text-[15px] transition-colors ${
@@ -371,9 +392,6 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
               { label: '공개 중', count: 16, active: false, icon: Eye },
               { label: '심사 중', count: 3, active: false, icon: Clock },
               { label: '수정 필요', count: 2, active: false, icon: AlertCircle },
-              { label: '임시 저장', count: 1, active: false, icon: Bookmark },
-              { label: '비공개', count: 2, active: false, icon: Lock },
-              { label: '삭제됨', count: 0, active: false, icon: Trash2 },
             ].map((item, idx) => (
               <li key={idx}>
                 <button onClick={() => { setActiveSection('content'); setTypeFilter('전체'); setStatusFilter(item.label); }} aria-pressed={activeSection === 'content' && statusFilter === item.label} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[15px] font-medium tracking-tight transition-colors border border-transparent ${activeSection === 'content' && statusFilter === item.label ? 'bg-[#15161A] text-white' : 'text-text-secondary hover:text-white hover:bg-[#111215]'}`}>
@@ -405,13 +423,13 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                 수익 관리
               </div>
             </button>
-            <button onClick={() => setNotice('판매자 등록·정산 계정 연결은 준비 중입니다. 실제 판매를 시작하기 전 별도 설정이 필요합니다.')} className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[15px] font-medium tracking-tight text-text-secondary hover:text-white hover:bg-[#111215] transition-colors border border-transparent">
+            <button onClick={() => setNotice('판매자 등록과 정산 계좌 설정은 이용할 수 없습니다.')} className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[15px] font-medium tracking-tight text-text-secondary hover:text-white hover:bg-[#111215] transition-colors border border-transparent">
               <div className="flex items-center gap-3">
                 <Settings className="w-[18px] h-[18px] text-neutral-400" /> 
                 판매자 설정
               </div>
             </button>
-            <button onClick={() => onNavigate?.('support')} className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[15px] font-medium tracking-tight text-text-secondary hover:text-white hover:bg-[#111215] transition-colors border border-transparent">
+            <button onClick={() => setNotice('PC에서 ‘새 콘텐츠 업로드’를 열고 작품을 선택하세요. 아트는 바로 전시되고, 마켓은 가격과 라이선스, 파일을 설정한 뒤 자동 심사를 거칩니다. 한 작품은 한 곳에만 등록할 수 있습니다.')} className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[15px] font-medium tracking-tight text-text-secondary hover:text-white hover:bg-[#111215] transition-colors border border-transparent">
               <div className="flex items-center gap-3">
                 <HelpCircle className="w-[18px] h-[18px] text-neutral-400" /> 
                 업로드 가이드
@@ -423,7 +441,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
       </aside>
 
       {/* Main Content */}
-      <main className="np-page-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-[#0A0B0D] custom-scrollbar">
+      <main ref={canvas} className="np-page-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto bg-[#0A0B0D] custom-scrollbar">
         <nav
           aria-label="콘텐츠 관리 메뉴"
           className="sticky top-0 z-20 grid shrink-0 grid-cols-3 gap-2 border-b border-border-soft bg-bg-dark/95 px-3 py-2 backdrop-blur-lg min-[380px]:px-4 sm:px-6 lg:hidden"
@@ -441,7 +459,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
             }`}
           >
             <LayoutGrid className="h-4 w-4" />
-            콘텐츠
+            내 작품
           </button>
           <button
             type="button"
@@ -460,11 +478,11 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
           </button>
           <button
             type="button"
-            onClick={() => setNotice('파일 업로드·심사 서버는 준비 중입니다. 현재는 샘플 콘텐츠와 기기 내 가격 편집을 사용할 수 있습니다.')}
+            onClick={register}
             className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#2A2E36] bg-[#111215] text-[13px] font-medium text-neutral-300 transition hover:border-brand-primary/50 hover:text-brand-primary"
           >
-            <Plus className="h-4 w-4" />
-            업로드
+            {work ? <Eye className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {work ? '등록 상태' : '업로드'}
           </button>
         </nav>
         <div className="w-full flex-1 px-3 py-5 min-[380px]:px-4 sm:px-6 sm:py-6 2xl:px-8 min-[2200px]:px-10">
@@ -473,7 +491,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
               <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <h1 className="text-[28px] font-bold text-white">수익 분석</h1>
-                  <p className="mt-2 text-[14px] text-neutral-400">기간과 상품 유형별 판매 흐름을 비교합니다.</p>
+                  <p className="mt-2 text-[14px] text-neutral-400">모의 판매 통계로, 정산 대상이 아닙니다.</p>
                 </div>
                 <label className="relative">
                   <span className="sr-only">수익 분석 기간</span>
@@ -510,7 +528,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                 />
                 <RevenueMetric
                   icon={<CreditCard className="h-5 w-5" />}
-                  label="정산 예정"
+                  label="예상 정산액"
                   value={formatCompactWon(Math.round(selectedPeriodRevenue * 0.85))}
                 />
               </div>
@@ -564,7 +582,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                     .map(({ item, sales, revenue }) => (
                       <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_80px_minmax(120px,180px)_110px] sm:gap-4 sm:px-5">
                         <div className="flex min-w-0 items-center gap-3">
-                          <img src={item.image} alt="" className="h-11 w-14 shrink-0 rounded-lg object-cover sm:h-12 sm:w-16" />
+                          <img loading="lazy" {...responsiveImage(item.image, "64px")} alt="" className="h-11 w-14 shrink-0 rounded-lg object-cover sm:h-12 sm:w-16" />
                           <div className="min-w-0">
                             <p className="truncate text-[14px] font-medium text-white sm:text-[15px]">{item.title}</p>
                             <p className="mt-1 truncate text-[12px] text-neutral-500 sm:text-[14px]">
@@ -599,9 +617,10 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
             </div>
           ) : (
           <>
-          <div className="mb-5 sm:mb-6">
-            <h1 className="text-[24px] font-bold text-white sm:text-[28px]">전체 콘텐츠</h1>
-            <p className="mt-2 text-[14px] text-neutral-400">MVP 샘플 콘텐츠 · 가격 변경은 이 기기에만 저장되며 실제 판매에 반영되지 않습니다.</p>
+          <RegisteredWork work={work} onView={onViewPublication} />
+          <div className="mb-5 border-t border-border-primary pt-6 sm:mb-6">
+            <h2 className="text-[20px] font-semibold leading-[30px]">콘텐츠 현황</h2>
+            <p className="mt-1 text-[14px] leading-6 text-text-secondary">판매 통계는 모의 데이터입니다. 변경한 가격은 이 브라우저에만 저장됩니다.</p>
           </div>
 
           <div className="mb-4 grid grid-cols-5 overflow-hidden rounded-xl border border-[#1C1E24] bg-[#111215] sm:hidden">
@@ -623,7 +642,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
           </div>
 
           <div className="mb-4 hidden grid-cols-2 gap-2.5 sm:grid sm:grid-cols-3 sm:gap-3 min-[1600px]:grid-cols-5">
-            <StatCard icon={<Box className="w-5 h-5 text-neutral-400" />} title="전체 업로드" value={String(items.length)} desc="전체 작품 수" />
+            <StatCard icon={<Box className="w-5 h-5 text-neutral-400" />} title="전체 콘텐츠" value={String(items.length)} desc="전체 작품 수" />
             <StatCard icon={<ShoppingCart className="w-5 h-5 text-neutral-400" />} title="판매 중" value={String(countStatus('판매 중'))} desc="마켓 판매 중" />
             <StatCard icon={<ImageIcon className="w-5 h-5 text-neutral-400" />} title="아트 공개" value={String(countStatus('공개 중'))} desc="아트 공개 중" />
             <StatCard icon={<Clock className="w-5 h-5 text-brand-primary" />} title="심사 중" value={String(countStatus('심사 중'))} desc="검토 대기 중" />
@@ -796,27 +815,22 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
       </main>
 
       {notice && <ModalLayer onClose={() => setNotice('')} aria-label="콘텐츠 관리 안내" className="fixed inset-0 z-[300] flex items-center justify-center bg-black/50 p-4">
-        <div className="w-full max-w-[480px] rounded-xl border border-border-primary bg-surface-primary p-6"><h2 className="text-[20px] font-semibold">MVP 안내</h2><p className="mt-3 text-[14px] leading-6 text-text-secondary">{notice}</p><button onClick={() => setNotice('')} className="np-primary-action mt-5 min-h-11 w-full rounded-lg bg-brand-primary text-[#050505]">확인</button></div>
+        <div className="w-full max-w-[480px] rounded-xl border border-border-primary bg-surface-primary p-6"><h2 className="text-[20px] font-semibold">콘텐츠 관리 안내</h2><p className="mt-3 text-[14px] leading-6 text-text-secondary">{notice}</p><button onClick={() => setNotice('')} className="np-primary-action mt-5 min-h-11 w-full rounded-lg bg-brand-primary text-[#050505]">확인</button></div>
       </ModalLayer>}
-      {/* Detail Sidebar */}
-      <AnimatePresence>
-        {selectedItem && activeSection === 'content' && (
-          <motion.aside
-            initial={{ opacity: 0, x: 50 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 50 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="fixed inset-x-0 bottom-0 top-[60px] z-30 flex w-full shrink-0 flex-col border-l border-[#1C1E24] bg-[#0A0B0D] shadow-[0_0_50px_rgba(0,0,0,0.8)] lg:top-[76px] min-[1440px]:relative min-[1440px]:inset-auto min-[1440px]:!top-auto min-[1440px]:z-20 min-[1440px]:w-[380px] min-[1440px]:shadow-2xl"
-          >
+      {selectedItem && activeSection === 'content' && (
+        <ModalLayer onClose={() => setSelectedItem(null)} aria-label="작품 상세"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedItem(null); }}
+          className="fixed inset-0 z-[280] flex justify-end bg-black/55">
+          <aside className="relative flex h-[100dvh] w-full max-w-[480px] flex-col border-l border-border-primary bg-bg-dark shadow-2xl">
             <button 
               onClick={() => setSelectedItem(null)}
               aria-label="작품 상세 닫기"
-              className="absolute right-4 top-4 z-30 flex h-11 w-11 items-center justify-center rounded-lg bg-transparent text-neutral-400 transition-colors hover:bg-[#111215] hover:text-white sm:h-8 sm:w-8"
+              className="absolute right-4 top-4 z-30 flex h-11 w-11 items-center justify-center rounded-lg bg-transparent text-neutral-400 transition-colors hover:bg-[#111215] hover:text-white"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="mt-8 flex-1 overflow-y-auto pb-[228px] pt-4 custom-scrollbar">
+            <div className="mt-10 min-h-0 flex-1 overflow-y-auto pb-4 pt-4 custom-scrollbar">
               {/* Header Box */}
               <div className="relative aspect-auto px-4 pb-0 sm:px-5">
                  <div className="relative rounded-lg overflow-hidden border border-[#1C1E24]">
@@ -826,7 +840,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                      <span className="absolute top-3 right-3 h-7 min-w-7 px-1 flex items-center justify-center bg-[#0A0B0D]/80 backdrop-blur border border-[#4A90E2] text-[#4A90E2] text-[14px] font-medium rounded shadow-sm z-10">A</span>
                    )}
                    {selectedItem.image ? (
-                     <img referrerPolicy="no-referrer" src={selectedItem.image} alt={selectedItem.title} className="aspect-[16/10] w-full object-cover sm:aspect-[4/3]" />
+                     <img referrerPolicy="no-referrer" loading="lazy" {...responsiveImage(selectedItem.image, "540px")} alt={selectedItem.title} className="aspect-[16/10] w-full object-cover sm:aspect-[4/3]" />
                    ) : (
                      <div className="w-full aspect-[4/3] bg-[#111215] flex flex-col items-center justify-center text-neutral-400">
                        <ImageIcon className="w-12 h-12 mb-3 opacity-50" />
@@ -840,7 +854,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
               <div className="border-b border-[#1C1E24] px-4 py-5 sm:px-5">
                 <h2 className="text-[20px] font-bold text-white mb-2 tracking-tight">{selectedItem.title}</h2>
                 <div className="flex items-center gap-2 text-[14px]">
-                  <span className="text-neutral-400">{selectedItem.type === 'MARKET' ? 'Market 상품' : 'Art 게시물'}</span>
+                  <span className="text-neutral-400">{selectedItem.type === 'MARKET' ? '마켓 상품' : '아트 게시물'}</span>
                   <span className="text-neutral-400">·</span>
                   <span className={selectedItem.status === '판매 중' || selectedItem.status === '공개 중' ? 'text-[#4ADE80]' : selectedItem.status === '수정 필요' ? 'text-[#E46B6B]' : 'text-[#F97316]'}>
                     {selectedItem.status}
@@ -884,7 +898,7 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                     <span className="text-[14px] font-medium text-neutral-400">가격</span>
                     <PriceDisplay item={selectedItem} align="right" />
                   </div>
-                  <MetaRow label="라이선스" value="Standard License" hasInfo />
+                  {selectedItem.type === 'MARKET' && <MetaRow label="라이선스" value="표준 라이선스" />}
                   <MetaRow label="등록일" value={selectedItem.createdAt} />
                   <MetaRow label="수정일" value={selectedItem.updatedAt} />
                 </div>
@@ -913,46 +927,21 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
               )}
             </div>
 
-            {/* Actions Footer */}
-            <div className="absolute bottom-0 left-0 right-0 flex flex-col gap-2 border-t border-[#1C1E24] bg-[#0A0B0D]/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.5)] backdrop-blur sm:p-4 sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
-               <div className="grid grid-cols-2 gap-2">
-                 <button onClick={() => setNotice('이 콘텐츠는 관리 화면용 샘플입니다. 공개 상세 페이지와의 연결은 준비 중입니다.')} className="py-2.5 flex items-center justify-center gap-2 text-[14px] font-medium text-brand-primary bg-transparent border border-brand-primary hover:bg-brand-primary/10 rounded-lg transition-colors">
-                   상세 보기 <ArrowUpRight className="w-3.5 h-3.5" />
-                 </button>
-                 <button onClick={() => setNotice('콘텐츠 원본 편집과 재심사 제출은 준비 중입니다. 현재 마켓 항목의 가격만 기기 내에서 수정할 수 있습니다.')} className="np-primary-action py-2.5 flex items-center justify-center gap-2 text-[14px] font-medium text-[#0A0B0D] bg-brand-primary hover:bg-[#F0B43A] rounded-lg transition-colors shadow-md">
-                   <Edit className="w-3.5 h-3.5" /> 수정하기
-                 </button>
-               </div>
-               <div className="grid grid-cols-2 gap-2">
-                 <button
-                   disabled={selectedItem.type !== 'MARKET'}
-                   onClick={() => openPriceEditor(selectedItem)}
-                   className="py-2.5 flex items-center justify-center gap-2 text-[14px] font-medium text-neutral-300 bg-transparent border border-[#2A2E36] hover:bg-[#15161A] hover:text-white rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-                 >
-                   가격 수정
-                 </button>
-                 <button onClick={() => setNotice('공개 범위 변경은 콘텐츠 서버 연결 후 제공됩니다. 현재 공개 상태는 변경되지 않습니다.')} className="py-2.5 flex items-center justify-center gap-2 text-[14px] font-medium text-neutral-300 bg-transparent border border-[#2A2E36] hover:bg-[#15161A] hover:text-white rounded-lg transition-colors">
-                   <Lock className="w-3.5 h-3.5" /> 비공개 전환
-                 </button>
-               </div>
-               <button onClick={() => setNotice('콘텐츠 삭제·복원은 아직 지원하지 않습니다. 이 버튼으로 기존 항목이 삭제되지는 않습니다.')} className="w-full mt-1 py-2.5 flex items-center justify-center gap-2 text-[14px] font-medium text-[#E46B6B] bg-transparent border border-[#E46B6B]/30 hover:bg-[#E46B6B]/10 hover:border-[#E46B6B] rounded-lg transition-colors">
-                 <Trash2 className="w-3.5 h-3.5" /> 삭제
-               </button>
-            </div>
+            <footer className="safe-area-bottom shrink-0 border-t border-border-primary bg-surface-primary p-4">
+              <p className="text-[12px] leading-[18px] text-text-secondary">직접 등록한 작품은 ‘내 작품’에서 관리하세요.</p>
+              {selectedItem.type === 'MARKET' &&
+                <button type="button" onClick={() => openPriceEditor(selectedItem)}
+                  className="np-primary-action mt-3 min-h-11 w-full rounded-lg bg-brand-primary px-4 font-semibold text-[#050505] hover:bg-brand-hover">
+                  가격 수정
+                </button>}
+            </footer>
+          </aside>
+        </ModalLayer>
+      )}
 
-          </motion.aside>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {pricingItem && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onMouseDown={() => setPricingItem(null)}
-            className="fixed inset-0 z-[180] flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-5"
-          >
+      {pricingItem && (
+          <ModalLayer onClose={() => setPricingItem(null)} aria-label="판매 가격 설정"
+            className="fixed inset-0 z-[320] flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-5">
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -962,13 +951,13 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
             >
               <div className="flex h-16 items-center justify-between border-b border-[#1F2329] px-5">
                 <div>
-                  <h2 className="text-[18px] font-medium text-white">판매 가격 설정</h2>
-                  <p className="mt-0.5 text-[14px] text-neutral-500">{pricingItem.title}</p>
+                  <h2 className="text-[20px] font-semibold leading-[30px] text-text-primary">판매 가격 설정</h2>
+                  <p className="mt-0.5 text-[12px] leading-[18px] text-text-secondary">{pricingItem.title}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPricingItem(null)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-white/5 hover:text-white"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-white/5 hover:text-white"
                   aria-label="가격 설정 닫기"
                 >
                   <X className="h-5 w-5" />
@@ -981,27 +970,28 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                   <div className="relative mt-2">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[15px] text-neutral-500">₩</span>
                     <input
-                      type="number"
-                      min="0"
-                      step="1000"
+                      inputMode="numeric"
+                      aria-describedby="sample-price-hint"
                       value={originalPriceDraft}
-                      onChange={(event) => setOriginalPriceDraft(Number(event.target.value))}
-                      className="h-12 w-full rounded-lg border border-[#2A2E36] bg-[#111317] pl-9 pr-4 text-[15px] text-white outline-none transition focus:border-brand-primary"
+                      onChange={(event) => { setPriceIssue(''); setOriginalPriceDraft(event.target.value); }}
+                      className="h-12 w-full rounded-lg border border-border-primary bg-surface-primary pl-9 pr-4 text-[14px] leading-6 text-text-primary outline-none transition focus:border-brand-primary"
                     />
                   </div>
                 </label>
+                <p id="sample-price-hint" className="-mt-3 text-[12px] leading-[18px] text-text-secondary">1,000원부터 100,000,000원까지 숫자만 입력해 주세요.</p>
 
                 <div className="flex items-center justify-between rounded-lg border border-[#1F2329] bg-[#111317] p-4">
                   <div>
-                    <p className="text-[15px] font-medium text-white">할인 가격 사용</p>
-                    <p className="mt-1 text-[14px] text-neutral-500">판매 가격보다 낮을 때 적용됩니다.</p>
+                    <p className="text-[14px] leading-6 text-text-primary">할인 가격 사용</p>
+                    <p className="mt-1 text-[12px] leading-[18px] text-text-secondary">판매 가격보다 낮을 때 적용됩니다.</p>
                   </div>
                   <button
                     type="button"
                     role="switch"
+                    aria-label="할인 가격 사용"
                     aria-checked={saleEnabledDraft}
-                    onClick={() => setSaleEnabledDraft((current) => !current)}
-                    className={`relative h-6 w-11 rounded-full transition ${saleEnabledDraft ? 'bg-brand-primary' : 'bg-[#2A2E36]'}`}
+                    onClick={() => { setPriceIssue(''); setSaleEnabledDraft((current) => !current); }}
+                    className={`relative h-6 w-11 shrink-0 rounded-full before:absolute before:-inset-y-2.5 before:inset-x-0 transition ${saleEnabledDraft ? 'bg-brand-primary' : 'bg-[#2A2E36]'}`}
                   >
                     <span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${saleEnabledDraft ? 'left-6' : 'left-1'}`} />
                   </button>
@@ -1013,12 +1003,10 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                     <div className="relative mt-2">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[15px] text-neutral-500">₩</span>
                       <input
-                        type="number"
-                        min="0"
-                        step="1000"
+                        inputMode="numeric"
                         value={discountPriceDraft}
-                        onChange={(event) => setDiscountPriceDraft(Number(event.target.value))}
-                        className="h-12 w-full rounded-lg border border-[#2A2E36] bg-[#111317] pl-9 pr-4 text-[15px] text-white outline-none transition focus:border-brand-primary"
+                        onChange={(event) => { setPriceIssue(''); setDiscountPriceDraft(event.target.value); }}
+                        className="h-12 w-full rounded-lg border border-border-primary bg-surface-primary pl-9 pr-4 text-[14px] leading-6 text-text-primary outline-none transition focus:border-brand-primary"
                       />
                     </div>
                   </label>
@@ -1027,11 +1015,12 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                 <div className="flex items-center justify-between border-t border-[#1F2329] pt-4">
                   <span className="text-[14px] text-neutral-400">최종 표시 가격</span>
                   <span className="text-[20px] font-medium text-brand-primary">
-                    {formatCompactWon(
-                      applyPricing(originalPriceDraft, discountPriceDraft, saleEnabledDraft).price,
-                    )}
+                    {priceError(originalPriceDraft, saleEnabledDraft ? discountPriceDraft : undefined)
+                      ? '입력 확인'
+                      : '₩' + Number(saleEnabledDraft ? discountPriceDraft : originalPriceDraft).toLocaleString('ko-KR')}
                   </span>
                 </div>
+                {priceIssue && <p role="alert" className="text-red-400">{priceIssue}</p>}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-[#1F2329] p-5">
@@ -1051,10 +1040,8 @@ export default function ContentManagementPage({ onNavigate }: { onNavigate?: (pa
                 </button>
               </div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
+          </ModalLayer>
+      )}
     </div>
   );
 }
@@ -1518,7 +1505,7 @@ const ContentCard: React.FC<{ item: ContentItem, isSelected: boolean, onClick: (
 
         {item.image ? (
           <img referrerPolicy="no-referrer" 
-            src={item.image} 
+            loading="lazy" {...responsiveImage(item.image, "240px")}
             alt={item.title} 
             className="w-full h-full object-cover transition-transform duration-500 ease-out"
           />
@@ -1534,9 +1521,7 @@ const ContentCard: React.FC<{ item: ContentItem, isSelected: boolean, onClick: (
       <div className="flex flex-1 flex-col p-3.5 sm:p-4">
         <div className="mb-1 flex items-center justify-between gap-2 sm:mb-1.5">
           <h3 className="line-clamp-1 text-[15px] font-medium leading-6 tracking-tight text-white transition-colors group-hover:text-brand-primary">{item.title}</h3>
-          <button aria-label={`${item.title} 작업 더 보기`} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-500 transition-colors hover:bg-white/5 hover:text-white">
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
+          <ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 text-text-secondary" />
         </div>
         <p className="text-[13px] font-medium leading-5 tracking-tight text-neutral-400 sm:text-[14px]">{item.category}</p>
         
@@ -1567,6 +1552,10 @@ const ContentListRow: React.FC<{ item: ContentItem, isSelected: boolean, onClick
   return (
     <div 
       onClick={onClick}
+      role="button"
+      tabIndex={0}
+      aria-label={`${item.title} 관리 정보 보기`}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); } }}
       className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-[#0A0B0D] p-3 transition-all duration-200 ${isSelected ? 'border-brand-primary bg-brand-primary/5 shadow-[0_0_15px_rgba(224,161,46,0.15)] ring-1 ring-brand-primary' : 'border-[#1C1E24] hover:border-[#3A404F]'}`}
     >
       <div className="flex w-full items-center gap-3 sm:gap-4">
@@ -1577,7 +1566,7 @@ const ContentListRow: React.FC<{ item: ContentItem, isSelected: boolean, onClick
             <span className="absolute right-1.5 top-1.5 z-10 flex h-6 min-w-6 items-center justify-center rounded border border-[#4A90E2] bg-[#0A0B0D]/80 px-1 text-[12px] font-medium text-[#4A90E2] shadow-sm backdrop-blur sm:h-7 sm:min-w-7 sm:px-2 sm:text-[14px]">A</span>
           )}
           {item.image ? (
-            <img referrerPolicy="no-referrer" src={item.image} alt={item.title} className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105" />
+            <img referrerPolicy="no-referrer" loading="lazy" {...responsiveImage(item.image)} alt={item.title} className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105" />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-neutral-400">
               <ImageIcon className="h-6 w-6 opacity-50" />
@@ -1611,9 +1600,7 @@ const ContentListRow: React.FC<{ item: ContentItem, isSelected: boolean, onClick
           </span>
         </div>
 
-        <button aria-label={`${item.title} 작업 더 보기`} className="flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-lg text-neutral-500 transition-colors hover:bg-white/5 hover:text-white">
-          <MoreHorizontal className="w-5 h-5" />
-        </button>
+        <ArrowUpRight aria-hidden="true" className="h-5 w-5 shrink-0 text-text-secondary" />
       </div>
 
       <div className="mt-2.5 grid grid-cols-3 divide-x divide-[#1C1E24] border-t border-[#1C1E24] pt-2.5 font-sans text-[12px] text-neutral-500 sm:hidden">
@@ -1644,7 +1631,7 @@ function StatMini({ icon, label, value, isRevenue = false }: { icon: React.React
 
 function PriceDisplay({ item, align = 'left' }: { item: ContentItem, align?: 'left' | 'right' }) {
   if (item.isFree) {
-    return <span className="text-[14px] font-medium text-neutral-400">무료 공개</span>;
+    return <span className="text-[14px] font-medium text-neutral-400">{item.type === 'ART' ? '감상 전용' : '무료'}</span>;
   }
 
   return (

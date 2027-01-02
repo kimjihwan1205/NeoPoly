@@ -1,3 +1,4 @@
+import { responsiveImage } from "../responsiveImage";
 import ModalLayer from "./ModalLayer";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, Images, Sparkles, Wand2, X } from "lucide-react";
@@ -117,7 +118,7 @@ export default function AIReferenceOrganizer({
             <div className="min-w-0">
               <h2 className="text-[19px] font-semibold text-white">AI 레퍼런스 정리</h2>
               <p className="mt-0.5 truncate text-[12px] text-text-tertiary">
-                이미지 제목과 태그 정보를 비교해 컬렉션을 제안합니다.
+                제목과 분류 정보를 바탕으로 그룹을 제안합니다.
               </p>
             </div>
           </div>
@@ -138,13 +139,13 @@ export default function AIReferenceOrganizer({
                 <Wand2 className="h-8 w-8" />
               </span>
               <p className="mt-6 text-[12px] font-medium uppercase tracking-[0.16em] text-brand-primary">
-                Visual grouping
+                레퍼런스 정리
               </p>
               <h3 className="mt-3 text-[24px] font-semibold text-white">
-                {assets.length}개 이미지를 비교하고 있습니다
+                레퍼런스 {assets.length}개를 정리하고 있습니다
               </h3>
               <p className="mt-3 text-[14px] leading-6 text-text-tertiary">
-                제목·태그를 규칙으로 비교합니다. 이미지 픽셀을 분석하는 실제 AI는 연결되지 않았습니다.
+                공통 키워드가 있는 레퍼런스를 한 그룹으로 묶습니다.
               </p>
             </div>
           </div>
@@ -212,7 +213,7 @@ export default function AIReferenceOrganizer({
                         {previews.map((asset) => (
                           <img
                             key={asset.id}
-                            src={asset.image}
+                            loading="lazy" {...responsiveImage(asset.image, "160px")}
                             alt=""
                             className="aspect-square w-full rounded-md object-cover"
                             referrerPolicy="no-referrer"

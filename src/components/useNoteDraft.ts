@@ -2,8 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { NOTES, type NoteItem } from "./NotesPage";
 import { NOTE_DRAFT_KEY, noteDate, parseNoteTags, saveNote } from "../noteState";
 import { removeStoredValue, useStoredState } from "../localStore";
+import { orcImage } from "../demoMode";
 
 type Draft = { id: number; title: string; desc: string; tags: string; images: string[] };
+const samples = [
+  ...Array.from({ length: 4 }, (_, index) => orcImage(index)),
+  ...["front", "45", "side", "back"].map((angle) => `/images/orc/orc_2D_${angle}.png`),
+  ...Array.from({ length: 4 }, (_, index) => `/images/Discover_in_orc0${index + 1}.png`),
+];
 
 /**
  * Draft, validation and saving shared by the quick note dialog and the full editor page.
@@ -17,8 +23,6 @@ export function useNoteDraft(initialNote: NoteItem | null) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [imageUrl, setImageUrl] = useState("");
-  const [isReading, setIsReading] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const committed = useRef(false);
   useEffect(() => {
     const discardCommittedDraft = () => {
@@ -66,25 +70,10 @@ export function useNoteDraft(initialNote: NoteItem | null) {
     if (draft.images.length >= 12) { setError("이미지는 최대 12장까지 추가할 수 있습니다."); return; }
     update({ images: [...new Set([...draft.images, value])] }); setImageUrl("");
   };
-  const uploadImages = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const selected = Array.from(files);
-    if (selected.some((file) => !/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 750 * 1024)) {
-      setError("PNG·JPG·WebP 이미지를 장당 750KB 이하로 선택해 주세요."); return;
-    }
-    if (draft.images.length + selected.length > 12) { setError("한 노트에 이미지를 최대 12장까지 추가할 수 있습니다."); return; }
-    setIsReading(true);
-    try {
-      const images = await Promise.all(selected.map((file) => new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file);
-      })));
-      if (setDraft((current) => ({ ...current, images: [...new Set([...current.images, ...images])] }))) {
-        committed.current = false;
-        setError(""); setStatus("이미지 임시 저장됨");
-      } else setError("이미지를 저장할 공간이 부족합니다. 더 작은 이미지를 선택해 주세요.");
-    } catch { setError("이미지를 읽을 수 없습니다. 다른 파일을 선택해 주세요."); }
-    finally { setIsReading(false); if (fileRef.current) fileRef.current.value = ""; }
+  const addSampleImage = () => {
+    const sample = samples.find((image) => !draft.images.includes(image));
+    if (!sample || draft.images.length >= 12) { setError("이미지는 최대 12장까지 추가할 수 있습니다."); return; }
+    update({ images: [...draft.images, sample] });
   };
-  return { draft, update, save, status, error, imageUrl, setImageUrl, addImageUrl, uploadImages, isReading, fileRef };
+  return { draft, update, save, status, error, imageUrl, setImageUrl, addImageUrl, addSampleImage };
 }
